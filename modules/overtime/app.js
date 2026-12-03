@@ -104,7 +104,7 @@
     settings = s; saveSettings(); return s;
   }
 
-  // ---------- 登录 / 登出 ----------
+  // ---------- 进入应用（内置工具，固定使用人，无登录页） ----------
   function enterApp(user) {
     currentUser = user;
     localStorage.setItem(LS_CURRENT, JSON.stringify(user));
@@ -113,35 +113,8 @@
     $('whoName').textContent = user.name;
     $('whoDept').textContent = user.dept ? '（' + user.dept + '）' : '';
     $('appTitle').textContent = '珠海高新区' + (user.dept || '') + '加班统计与补贴核算';
-    $('loginScreen').hidden = true;
-    $('appScreen').hidden = false;
     applySettingsToUI();
     renderAll();
-  }
-  function showLogin(prefill) {
-    currentUser = null;
-    $('appScreen').hidden = true;
-    $('loginScreen').hidden = false;
-    // 自动带出上次名字/部门：首次或切换用户才需改，否则直接点“进入”
-    if (prefill && prefill.name) {
-      $('loginName').value = prefill.name;
-      if (prefill.dept) $('loginDept').value = prefill.dept;
-    }
-    $('loginName').focus();
-  }
-  function logout() {
-    saveEntries(); saveSettings();
-    const last = currentUser;
-    currentUser = null; entries = []; settings = {};
-    localStorage.removeItem(LS_CURRENT);
-    showLogin(last); // 保留名字，切换用户只需改一下即可
-  }
-  function doLogin() {
-    const name = $('loginName').value.trim();
-    const dept = $('loginDept').value.trim();
-    if (!name) { $('loginName').focus(); toast('请填写姓名'); return; }
-    enterApp({ name, dept });
-    toast('已进入：' + name);
   }
 
   // ---------- 渲染 ----------
@@ -422,10 +395,7 @@
   }
 
   // ---------- 事件 ----------
-  // 固定用户（工作台内置）：登录/退出控件不再使用，做空值保护避免历史 DOM 绑定报错
-  if ($('btnLogin')) $('btnLogin').onclick = doLogin;
-  if ($('loginName')) $('loginName').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
-  if ($('loginDept')) $('loginDept').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+  // 工作台内置工具：固定使用人，无登录/退出控件
   if ($('btnLogout')) { $('btnLogout').style.display = 'none'; }
   $('btnAdd').onclick = addOrUpdate;
   $('btnClearForm').onclick = () => { editingId = null; $('btnAdd').textContent = '添加记录'; clearForm(); $('formTip').textContent = ''; };
