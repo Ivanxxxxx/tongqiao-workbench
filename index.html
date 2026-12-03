@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>统侨科工作台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23e07ba4'/%3E%3Cpath d='M17 26h13v21H17zM34 18h13v29H34z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
 <div class="app">
@@ -58,6 +58,17 @@
   <div class="wrap">
     <div class="crumb" id="crumb">工作区 / <b>首页</b></div>
     <main class="content" id="content"></main>
+    <!-- 内置工具视图：工具在工作台内部运行，不跳外链、不遮挡 -->
+    <section class="tool-view" id="toolView" hidden>
+      <div class="tool-head">
+        <button class="tool-back" id="toolBack" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          <span>返回工作台</span>
+        </button>
+        <div class="tool-title" id="toolTitle"></div>
+      </div>
+      <div class="tool-frames" id="toolFrames"></div>
+    </section>
     <div class="foot-note">本机存储 · 不联网上传　|　党群工作部 统侨科 · 徐梦华</div>
   </div>
 </div>
@@ -68,6 +79,6 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
