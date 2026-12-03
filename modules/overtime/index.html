@@ -16,18 +16,6 @@
   .screen { min-height: 100vh; }
   [hidden] { display: none !important; }
 
-  /* ===== 登录屏 ===== */
-  .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
-  .login-card { width: 100%; max-width: 380px; background: var(--card); border: 1px solid var(--line);
-    border-radius: 14px; padding: 26px 22px; box-shadow: 0 6px 24px rgba(0,0,0,.06); }
-  .login-card h1 { font-size: 19px; margin: 0 0 6px; text-align: center; }
-  .login-card .sub { text-align: center; color: var(--muted); font-size: 13px; margin-bottom: 20px; }
-  .login-card label { display: block; font-size: 13px; color: #555; margin: 14px 0 6px; }
-  .login-card input { width: 100%; padding: 12px 12px; border: 1px solid #cfd6e0; border-radius: 9px; font-size: 15px; background: #fff; }
-  .login-card input:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(47,111,237,.12); }
-  .login-card .btn-primary { width: 100%; margin-top: 22px; padding: 13px; font-size: 16px; }
-  .login-card .tip { font-size: 12px; color: #999; text-align: center; margin-top: 16px; line-height: 1.6; }
-
   /* ===== 主屏 ===== */
   .wrap { max-width: 980px; margin: 0 auto; padding: 16px 14px 60px; }
   .topbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
@@ -157,29 +145,12 @@
 </head>
 <body>
 
-<!-- 登录屏 -->
-<div id="loginScreen" class="screen">
-  <div class="login-wrap">
-    <div class="login-card">
-      <h1>加班统计与补贴核算</h1>
-      <div class="sub">本机离线使用 · 请先登录个人信息</div>
-      <label for="loginName">姓名 *</label>
-      <input id="loginName" placeholder="请输入姓名" autocomplete="name">
-      <label for="loginDept">部门 *</label>
-      <input id="loginDept" value="统侨科" placeholder="如：统侨科">
-      <button class="btn-primary" id="btnLogin">进入</button>
-      <div class="tip">数据仅保存在本机浏览器，按登录人隔离。<br>同一姓名即同一账号，可切换不同人分别记录。</div>
-    </div>
-  </div>
-</div>
-
-<!-- 主屏 -->
-<div id="appScreen" class="screen" hidden>
+<!-- 主屏（内置工具，直接进入，无登录页） -->
+<div id="appScreen" class="screen">
   <div class="wrap">
     <div class="topbar">
       <div class="who">当前用户：<b id="whoName"></b> <span id="whoDept" class="muted"></span></div>
       <div class="spacer"></div>
-      <a href="../index.html" style="font-size:12px;color:#e0789f;text-decoration:none;font-weight:600">← 返回工作台</a>
     </div>
     <h1 class="title" id="appTitle">珠海高新区加班统计与补贴核算</h1>
     <div class="sub">离线网页应用 · 数据保存在本机浏览器 · 可导入/导出 Excel（按统侨模板）</div>
@@ -278,6 +249,6 @@
 <script src="vendor/exceljs.min.js"></script>
 <script src="xlsx.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
