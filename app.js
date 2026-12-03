@@ -103,37 +103,137 @@
     $('#content').scrollTop = 0;
   }
 
-  // ---------- 首页 ----------
+  // ---------- 首页数据：读取加班模块 localStorage（同源共享）----------
+  var OT_USER = '徐梦华';
+  var OT_KEY = 'tq_entries_' + encodeURIComponent(OT_USER);
+  var RATES = { weekday: 15, weekend: 20, holiday: 30 };
+  var CAPS = { weekday: 80, weekend: 160, holiday: 240 };
+  var TYPE_LABEL = { weekday: '工作日', weekend: '双休日', holiday: '法定节假日' };
+
+  function fmtNum(n) { var v = Math.round(n * 100) / 100; return v.toLocaleString('zh-CN', { maximumFractionDigits: 2 }); }
+  function effHours(h) { h = Number(h) || 0; return h < 1 ? 0 : Math.ceil(h); }
+  function entrySubsidy(type, hours) { var h = effHours(hours); return h <= 0 ? 0 : Math.min(h * (RATES[type] || 0), (CAPS[type] || 0)); }
+  function readOvertime() {
+    var list = [];
+    try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
+    if (!Array.isArray(list)) list = [];
+    var d = new Date();
+    var month = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    var mine = list.filter(function (e) { return e && String(e.date || '').slice(0, 7) === month; });
+    var s = { month: month, hours: 0, subsidy: 0, count: mine.length, wk: 0, we: 0, ho: 0 };
+    mine.forEach(function (e) {
+      var h = Number(e.hours) || 0;
+      if (e.type === 'weekday') s.wk += h; else if (e.type === 'weekend') s.we += h; else s.ho += h;
+      s.hours += h;
+      s.subsidy += entrySubsidy(e.type, h);
+    });
+    s.recent = mine.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }).slice(0, 5);
+    return s;
+  }
+  function svg(name) {
+    var P = {
+      clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
+      coin: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 9.5h4.2a1.8 1.8 0 0 1 0 3.6H9h4.4a1.9 1.9 0 0 1 0 3.8H9"/>',
+      list: '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+      chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+      arrow: '<path d="M9 6l6 6-6 6"/>',
+      box: '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/>',
+      note: '<path d="M4 20h4l11-11-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>',
+      calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'
+    };
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (P[name] || P.box) + '</svg>';
+  }
+
+  // ---------- 首页：数据仪表盘 ----------
   function renderHome() {
     var c = $('#content');
-    var shown = cfg.tools.filter(function (t) { return t.show !== false; });
-    var groups = {};
-    shown.forEach(function (t) { var g = t.group || '未分组'; (groups[g] = groups[g] || []).push(t); });
-    var html = '<div class="hero"><h2>' + esc(cfg.siteName || '工作台') + '</h2><p>' + esc(cfg.greeting || '') + '</p></div>';
+    var d = new Date();
+    var week = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
+    var dateStr = d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + week;
+    var hour = d.getHours();
+    var greet = hour < 6 ? '夜深了，注意休息' : hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
 
-    Object.keys(groups).forEach(function (g) {
-      html += '<section class="group"><div class="group-head"><h3>' + esc(g) + '</h3><span class="count">' + groups[g].length + '</span><span class="line"></span></div><div class="cards">';
-      groups[g].forEach(function (t) {
-        html += '<div class="card" draggable="true" data-id="' + esc(t.id) + '">' +
-          (t.pinned ? '<span class="pin">📌</span>' : '') +
-          '<div class="card-top"><div class="icon" style="background:' + esc(t.color) + '">' + esc(t.icon) + '</div>' +
-          '<div><div class="title">' + esc(t.name) + '</div><div class="cat">' + esc(t.cat || '') + '</div></div></div>' +
-          '<div class="desc">' + esc(t.desc || '') + '</div>' +
-          '<div class="card-foot"><span class="pill">内部功能</span><span class="grip" title="拖动排序">⠿</span></div></div>';
+    var ot = readOvertime();
+    var undone = cfg.todos.filter(function (t) { return !t.done; }).length;
+    var noteText = (cfg.note || '').replace(/\s+/g, ' ').trim();
+    if (noteText.length > 22) noteText = noteText.slice(0, 22) + '…';
+
+    var totalH = ot.wk + ot.we + ot.ho || 1;
+    var wkP = Math.round(ot.wk / totalH * 100), weP = Math.round(ot.we / totalH * 100), hoP = Math.round(ot.ho / totalH * 100);
+
+    var html = '';
+    // 欢迎区
+    html += '<div class="hero"><div class="hero-left">' +
+      '<div class="hero-avatar">徐</div>' +
+      '<div class="hero-text"><div class="hero-eyebrow">' + esc(cfg.siteName || '统侨科工作台') + '</div>' +
+      '<h2 id="heroGreet">' + greet + '，徐梦华</h2>' +
+      '<p id="heroMeta">' + dateStr + ' · 党群工作部 统侨科 · ' + esc(cfg.greeting || '今天也把事情安排得明明白白。') + '</p></div></div>' +
+      '<div class="hero-stamp">个人工作台</div></div>';
+
+    // 加班数据仪表盘
+    html += '<section class="group"><div class="group-head"><h3>加班数据概览</h3><span class="count">' + esc(ot.month) + '</span><span class="line"></span>' +
+      '<button class="link-btn" data-view="overtime">查看明细 →</button></div>' +
+      '<div class="stat-grid">' +
+      '<div class="stat-card" id="statHours"><div class="stat-top"><span class="stat-label">本月加班时长</span><span class="stat-ico blue">' + svg('clock') + '</span></div>' +
+      '<div class="stat-num"><b id="statHoursNum">' + fmtNum(ot.hours) + '</b><i>小时</i></div>' +
+      '<div class="stat-foot"><span class="stat-tag">工作日 ' + fmtNum(ot.wk) + ' · 双休 ' + fmtNum(ot.we) + ' · 法定 ' + fmtNum(ot.ho) + '</span></div></div>' +
+      '<div class="stat-card" id="statSubsidy"><div class="stat-top"><span class="stat-label">本月加班补贴</span><span class="stat-ico teal">' + svg('coin') + '</span></div>' +
+      '<div class="stat-num"><b id="statSubsidyNum">' + fmtNum(ot.subsidy) + '</b><i>元</i></div>' +
+      '<div class="stat-foot"><span class="stat-tag up">按统侨标准自动核算</span></div></div>' +
+      '<div class="stat-card" id="statCount"><div class="stat-top"><span class="stat-label">本月加班次数</span><span class="stat-ico purple">' + svg('list') + '</span></div>' +
+      '<div class="stat-num"><b id="statCountNum">' + ot.count + '</b><i>次</i></div>' +
+      '<div class="stat-foot"><span class="stat-tag">' + (ot.count ? '最近更新 ' + esc(String(ot.recent[0].date).slice(5)) : '暂无记录') + '</span></div></div>' +
+      '<div class="stat-card" id="statBreakdown"><div class="stat-top"><span class="stat-label">加班类型分布</span><span class="stat-ico amber">' + svg('chart') + '</span></div>' +
+      '<div class="stat-num"><b>' + (ot.count ? '3' : '0') + '</b><i>类</i></div>' +
+      '<div class="stack-bar"><span class="seg-wk" style="width:' + (ot.count ? wkP : 0) + '%"></span><span class="seg-we" style="width:' + (ot.count ? weP : 0) + '%"></span><span class="seg-ho" style="width:' + (ot.count ? hoP : 0) + '%"></span></div>' +
+      '<div class="bd-legend"><span><i class="dot wk"></i>工作日 <b id="bdWkNum">' + fmtNum(ot.wk) + '</b></span><span><i class="dot we"></i>双休 <b id="bdWeNum">' + fmtNum(ot.we) + '</b></span><span><i class="dot ho"></i>法定 <b id="bdHoNum">' + fmtNum(ot.ho) + '</b></span></div></div>' +
+      '</div></section>';
+
+    // 最近记录 + 今日速览
+    html += '<section class="group"><div class="group-head"><h3>最近加班记录</h3><span class="count" id="recentCount">' + ot.recent.length + ' 条</span><span class="line"></span></div>' +
+      '<div class="panel"><div class="panel-head"><h3>本月明细（最近 5 条）</h3><span class="spacer"></span><span class="count">' + esc(ot.month) + '</span></div>';
+    if (ot.recent.length) {
+      html += '<div class="recent-list">';
+      ot.recent.forEach(function (e) {
+        var dd = String(e.date || '');
+        html += '<div class="recent-row"><div class="rdate"><b>' + esc(dd.slice(5)) + '</b><i>' + esc(dd.slice(0, 4)) + '</i></div>' +
+          '<span class="rtype type-' + esc(e.type) + '">' + (TYPE_LABEL[e.type] || '其他') + '</span>' +
+          '<div class="rdesc">' + esc(e.reason || '加班') + '</div>' +
+          '<div class="rhours"><b>' + fmtNum(e.hours) + '</b> h</div>' +
+          '<div class="rsub">¥' + fmtNum(entrySubsidy(e.type, e.hours)) + '</div></div>';
       });
-      html += '</div></section>';
+      html += '</div>';
+    } else {
+      html += '<div class="empty"><span class="empty-ico">' + svg('calendar') + '</span><span>本月还没有加班记录</span><span style="font-size:11px">进入「加班统计」录入后，这里会实时更新</span></div>';
+    }
+    html += '</div></section>';
+
+    html += '<section class="group"><div class="group-head"><h3>今日速览</h3><span class="line"></span></div><div class="today-grid">' +
+      '<button class="today-card" data-view="todo"><span class="t-ico blue">' + svg('list') + '</span><span class="t-body"><span class="t-title">待办清单 · 未完成</span><span class="t-value" id="todayTodo">' + undone + ' 项待处理</span></span><span class="t-arrow">' + svg('arrow') + '</span></button>' +
+      '<button class="today-card" data-view="note"><span class="t-ico amber">' + svg('note') + '</span><span class="t-body"><span class="t-title">我的便签</span><span class="t-value" id="todayNote">' + (noteText ? esc(noteText) : '还没有内容，点此记录') + '</span></span><span class="t-arrow">' + svg('arrow') + '</span></button>' +
+      '</div></section>';
+
+    // 常用功能（快捷入口，非大卡片）
+    var shown = cfg.tools.filter(function (t) { return t.show !== false; });
+    html += '<section class="group"><div class="group-head"><h3>常用功能</h3><span class="count">' + shown.length + '</span><span class="line"></span>' +
+      '<button class="link-btn" id="addTool">管理 →</button></div><div class="quick-tools" id="quickTools">';
+    shown.forEach(function (t, i) {
+      var tone = ['qi-blue', 'qi-teal', 'qi-amber', 'qi-purple'][i % 4];
+      var iconName = t.id === 'overtime' ? 'clock' : t.id === 'seating' ? 'box' : 'box';
+      html += '<button class="quick-item" data-view="' + esc(t.id) + '" data-id="' + esc(t.id) + '">' +
+        '<span class="quick-ico ' + tone + '">' + svg(iconName) + '</span>' +
+        '<span class="quick-body"><b>' + esc(t.name) + '</b><i>' + esc(t.desc || '') + '</i></span>' +
+        '<span class="quick-arrow">' + svg('arrow') + '</span></button>';
     });
-    html += '<section class="group"><div class="cards"><button class="add-card" id="addTool"><span class="plus">＋</span><span>添加工具 / 新功能</span></button></div></section>';
+    html += '</div></section>';
+
     c.innerHTML = html;
 
-    $$('.card', c).forEach(function (el) {
-      el.onclick = function (e) {
-        if (e.target.classList.contains('grip')) return;
-        route(el.getAttribute('data-id'));
-      };
+    // 事件绑定：所有带 data-view 的元素统一路由
+    $$('[data-view]', c).forEach(function (el) {
+      el.onclick = function () { route(el.getAttribute('data-view')); };
     });
     $('#addTool').onclick = function () { openDrawer('tools'); };
-    initSort();
   }
 
   // 模块内打开（原生内嵌，不做外链跳转）
@@ -293,21 +393,36 @@
     } else if (tab === 'tools') {
       var list = cfg.tools.map(function (t, i) {
         return '<div class="tool-edit-item"><span>' + esc(t.icon) + '</span><span class="t">' + esc(t.name) + '</span>' +
+          '<button class="ord" data-up="' + i + '" title="上移" ' + (i === 0 ? 'disabled' : '') + '>↑</button>' +
+          '<button class="ord" data-down="' + i + '" title="下移" ' + (i === cfg.tools.length - 1 ? 'disabled' : '') + '>↓</button>' +
           '<label class="sw"><input type="checkbox" data-i="' + i + '" ' + (t.show !== false ? 'checked' : '') + '>显示</label>' +
           '<button data-del="' + i + '">删</button></div>';
       }).join('');
-      b.innerHTML = '<div class="field"><label>工具显示 / 隐藏</label>' + list + '</div>' +
+      b.innerHTML = '<div class="field"><label>工具显示 / 排序</label>' + list + '</div>' +
         '<button class="drow"><span class="btn primary" id="addNewTool">＋ 新增工具</span></button>' +
-        '<div class="hint">隐藏只是不在首页显示，功能仍保留。删除会移除该工具配置。拖动首页卡片可排序。新增工具请填名称与入口路径（工作台内的相对路径）。</div>' +
+        '<div class="hint">勾选控制首页「常用功能」是否显示；↑↓ 调整首页排列顺序；删除会移除该工具配置。新增工具需先把页面放进 modules 目录，再在此登记入口。</div>' +
         '<div id="newToolForm"></div>';
       $$('.tool-edit-item input').forEach(function (cb) {
-        cb.onchange = function () { cfg.tools[+cb.getAttribute('data-i')].show = cb.checked; save(); renderNav('home'); };
+        cb.onchange = function () { cfg.tools[+cb.getAttribute('data-i')].show = cb.checked; save(); };
+      });
+      function move(idx, dir) {
+        var to = idx + dir;
+        if (to < 0 || to >= cfg.tools.length) return;
+        var m = cfg.tools.splice(idx, 1)[0];
+        cfg.tools.splice(to, 0, m);
+        save(); renderTab('tools'); toast('顺序已保存');
+      }
+      $$('.tool-edit-item button[data-up]').forEach(function (btn) {
+        btn.onclick = function () { move(+btn.getAttribute('data-up'), -1); };
+      });
+      $$('.tool-edit-item button[data-down]').forEach(function (btn) {
+        btn.onclick = function () { move(+btn.getAttribute('data-down'), 1); };
       });
       $$('.tool-edit-item button[data-del]').forEach(function (btn) {
         btn.onclick = function () {
           var i = +btn.getAttribute('data-del');
           if (i < 2 && (cfg.tools[i].id === 'overtime' || cfg.tools[i].id === 'seating')) { toast('内置功能不能删除'); return; }
-          cfg.tools.splice(i, 1); save(); renderTab('tools'); renderNav('home'); toast('已移除');
+          cfg.tools.splice(i, 1); save(); renderTab('tools'); toast('已移除');
         };
       });
       $('#addNewTool').onclick = function () {
