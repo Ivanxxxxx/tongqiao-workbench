@@ -145,6 +145,131 @@
   var CAPS = { weekday: 80, weekend: 160, holiday: 240 };
   var TYPE_LABEL = { weekday: '工作日', weekend: '双休日', holiday: '法定节假日' };
 
+  // ---------- 法定节假日（来源：国务院办公厅放假安排通知）----------
+  // 2026：国办发明电〔2025〕7号  2027：国办发明电〔2026〕10号
+  // holidays = [起, 止, 名称]（放假区间）；workdays = 调休上班日（周末但要上班）
+  var HOLIDAY_TABLE = {
+    2026: {
+      holidays: [
+        ['01-01', '01-03', '元旦'], ['02-15', '02-23', '春节'], ['04-04', '04-06', '清明节'],
+        ['05-01', '05-05', '劳动节'], ['06-19', '06-21', '端午节'], ['09-25', '09-27', '中秋节'],
+        ['10-01', '10-07', '国庆节']
+      ],
+      workdays: ['01-04', '02-14', '02-28', '05-09', '09-20', '10-10']
+    },
+    2027: {
+      holidays: [
+        ['01-01', '01-03', '元旦'], ['02-05', '02-13', '春节'], ['04-03', '04-05', '清明节'],
+        ['05-01', '05-05', '劳动节'], ['06-09', '06-09', '端午节'], ['09-15', '09-15', '中秋节'],
+        ['10-01', '10-07', '国庆节']
+      ],
+      workdays: ['01-31', '02-14', '05-08', '09-26', '10-09']
+    }
+  };
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function dstr(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function mkDate(s) { var p = String(s).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  var _holidayMap = null;
+  function holidayMap() {
+    if (_holidayMap) return _holidayMap;
+    var map = {};
+    Object.keys(HOLIDAY_TABLE).forEach(function (y) {
+      var t = HOLIDAY_TABLE[y];
+      (t.holidays || []).forEach(function (h) {
+        var s = mkDate(y + '-' + h[0]), e = mkDate(y + '-' + h[1]);
+        var d = new Date(s.getTime());
+        while (d.getTime() <= e.getTime()) {
+          map[dstr(d)] = { kind: 'holiday', name: h[2] };
+          d.setDate(d.getDate() + 1);
+        }
+      });
+      (t.workdays || []).forEach(function (w) { map[y + '-' + w] = { kind: 'workday', name: '调休上班' }; });
+    });
+    _holidayMap = map;
+    return map;
+  }
+  function dayInfo(ds) { return holidayMap()[ds] || null; }
+  // 某月内的法定节假日区间（用于日历下方文字提示）
+  function monthHolidays(year, month) {
+    var t = HOLIDAY_TABLE[year];
+    if (!t) return [];
+    var pre = year + '-' + pad2(month + 1);
+    var out = [];
+    (t.holidays || []).forEach(function (h) {
+      var s = year + '-' + h[0], e = year + '-' + h[1];
+      if (e.slice(0, 7) < pre || s.slice(0, 7) > pre) return;
+      var sd = s.slice(0, 7) === pre ? s : pre + '-01';
+      var lastDay = new Date(year, month + 1, 0).getDate();
+      var ed = e.slice(0, 7) === pre ? e : pre + '-' + pad2(lastDay);
+      out.push({ name: h[2], start: sd, end: ed });
+    });
+    return out;
+  }
+
+  // ---------- 日历网格（首页迷你版与整页版共用）----------
+  function calendarGrid(year, month, byDate, mini) {
+    var first = new Date(year, month, 1).getDay();
+    var days = new Date(year, month + 1, 0).getDate();
+    var pre = year + '-' + pad2(month + 1);
+    var todayStr = dstr(new Date());
+    var html = '<div class="cal-week">' + ['日', '一', '二', '三', '四', '五', '六'].map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>';
+    html += '<div class="cal-grid' + (mini ? ' mini' : '') + '">';
+    for (var i = 0; i < first; i++) html += '<div class="cal-cell empty"></div>';
+    for (var d = 1; d <= days; d++) {
+      var ds = pre + '-' + pad2(d);
+      var dow = new Date(year, month, d).getDay();
+      var info = dayInfo(ds);
+      var cls = 'cal-cell';
+      if (info && info.kind === 'holiday') cls += ' holiday';
+      else if (info && info.kind === 'workday') cls += ' makeup';
+      else if (dow === 0 || dow === 6) cls += ' weekend';
+      if (ds === todayStr) cls += ' today';
+      var ot = byDate[ds];
+      var hasOt = ot && ot.hours > 0;
+      if (hasOt) cls += ' hasot';
+      var title = ds + (info ? ' · ' + info.name : (dow === 0 || dow === 6 ? ' · 周末' : ''));
+      if (hasOt) title += ' · 加班 ' + fmtNum(ot.hours) + ' 小时';
+      var flags = '';
+      if (info && info.kind === 'holiday') flags += '<i class="cal-badge rest">休</i>';
+      if (info && info.kind === 'workday') flags += '<i class="cal-badge work">班</i>';
+      if (hasOt) flags += mini ? '<i class="cal-otdot"></i>' : '<i class="cal-badge ot">' + fmtNum(ot.hours) + 'h</i>';
+      html += '<div class="' + cls + '" data-date="' + ds + '" title="' + esc(title) + '">' +
+        '<span class="cal-d">' + d + '</span>' +
+        (flags ? '<span class="cal-flags">' + flags + '</span>' : '') + '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+  function calLegend() {
+    return '<div class="cal-legend">' +
+      '<span><i class="lg-weekend"></i>周末</span>' +
+      '<span><i class="lg-holiday"></i>法定节假日（休）</span>' +
+      '<span><i class="lg-makeup"></i>调休上班（班）</span>' +
+      '<span><i class="lg-ot"></i>有加班</span></div>';
+  }
+  function holistHTML(year, month) {
+    var hs = monthHolidays(year, month);
+    if (!hs.length) {
+      var hasYear = !!HOLIDAY_TABLE[year];
+      return '<span class="cal-holist">' + (hasYear ? '本月无法定节假日' : year + ' 年放假安排未收录') + '</span>';
+    }
+    return '<span class="cal-holist">本月法定节假日：' + hs.map(function (h) {
+      return '<b>' + h.name + '</b> ' + h.start.slice(5) + (h.start === h.end ? '' : '–' + h.end.slice(5));
+    }).join('　') + '</span>';
+  }
+  // 按日期聚合全部加班记录
+  function groupByDate() {
+    var byDate = {};
+    readAllOvertime().forEach(function (e) {
+      if (!e || !e.date) return;
+      if (!byDate[e.date]) byDate[e.date] = { hours: 0, sub: 0, items: [] };
+      byDate[e.date].hours += Number(e.hours) || 0;
+      byDate[e.date].sub += entrySubsidy(e.type, e.hours);
+      byDate[e.date].items.push(e);
+    });
+    return byDate;
+  }
+
   function fmtNum(n) { var v = Math.round(n * 100) / 100; return v.toLocaleString('zh-CN', { maximumFractionDigits: 2 }); }
   function effHours(h) { h = Number(h) || 0; return h < 1 ? 0 : Math.ceil(h); }
   function entrySubsidy(type, hours) { var h = effHours(hours); return h <= 0 ? 0 : Math.min(h * (RATES[type] || 0), (CAPS[type] || 0)); }
@@ -178,6 +303,21 @@
       calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'
     };
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (P[name] || P.box) + '</svg>';
+  }
+
+  // 首页待办卡的行（未完成在前，最多 7 条）
+  function homeTodoRows() {
+    var list = cfg.todos || [];
+    if (!list.length) return '<div class="empty" style="padding:16px 8px"><span>还没有待办，在下面加一条</span></div>';
+    var open = [], done = [];
+    list.forEach(function (t, i) { (t.done ? done : open).push({ t: t, i: i }); });
+    var show = open.concat(done).slice(0, 7);
+    return show.map(function (x) {
+      return '<div class="todo-item' + (x.t.done ? ' done' : '') + '">' +
+        '<input type="checkbox" data-i="' + x.i + '"' + (x.t.done ? ' checked' : '') + '>' +
+        '<span class="txt">' + esc(x.t.text) + '</span>' +
+        '<button class="x" data-del="' + x.i + '" title="删除">✕</button></div>';
+    }).join('');
   }
 
   // ---------- 首页：数据仪表盘 ----------
@@ -225,37 +365,47 @@
       '<div class="bd-legend"><span><i class="dot wk"></i>工作日 <b id="bdWkNum">' + fmtNum(ot.wk) + '</b></span><span><i class="dot we"></i>双休 <b id="bdWeNum">' + fmtNum(ot.we) + '</b></span><span><i class="dot ho"></i>法定 <b id="bdHoNum">' + fmtNum(ot.ho) + '</b></span></div></div>' +
       '</div></section>';
 
-    // 最近记录 + 今日速览
-    html += '<section class="group"><div class="group-head"><h3>最近加班记录</h3><span class="count" id="recentCount">' + ot.recent.length + ' 条</span><span class="line"></span></div>' +
-      '<div class="panel"><div class="panel-head"><h3>本月明细（最近 5 条）</h3><span class="spacer"></span><span class="count">' + esc(ot.month) + '</span></div>';
-    if (ot.recent.length) {
-      html += '<div class="recent-list">';
-      ot.recent.forEach(function (e) {
-        var dd = String(e.date || '');
-        html += '<div class="recent-row"><div class="rdate"><b>' + esc(dd.slice(5)) + '</b><i>' + esc(dd.slice(0, 4)) + '</i></div>' +
-          '<span class="rtype type-' + esc(e.type) + '">' + (TYPE_LABEL[e.type] || '其他') + '</span>' +
-          '<div class="rdesc">' + esc(e.reason || '加班') + '</div>' +
-          '<div class="rhours"><b>' + fmtNum(e.hours) + '</b> h</div>' +
-          '<div class="rsub">¥' + fmtNum(entrySubsidy(e.type, e.hours)) + '</div></div>';
-      });
-      html += '</div>';
-    } else {
-      html += '<div class="empty"><span class="empty-ico">' + svg('calendar') + '</span><span>本月还没有加班记录</span><span style="font-size:11px">进入「加班统计」录入后，这里会实时更新</span></div>';
-    }
-    html += '</div></section>';
+    // ===== 第一行：日历卡（左）+ 便签大卡（右）=====
+    if (hYear == null) { hYear = d.getFullYear(); hMonth = d.getMonth(); }
+    var byDate = groupByDate();
+    html += '<div class="home-grid">';
+    html += '<section class="bento-card span7">' +
+      '<div class="bento-head"><h3>日历</h3><span class="count">周末、法定节假日已高亮</span></div>' +
+      '<div class="cal-nav"><button id="hPrev">‹ 上月</button><div class="cal-title" id="hTitle">' + hYear + ' 年 ' + (hMonth + 1) + ' 月</div>' +
+      '<button id="hNext">下月 ›</button><button id="hToday" class="cal-today">本月</button></div>' +
+      '<div id="homeCalBody">' + calendarGrid(hYear, hMonth, byDate, true) + '</div>' +
+      '<div class="cal-footline"><span id="homeCalNote">' + holistHTML(hYear, hMonth) + '</span>' +
+      '<span class="cal-tapinfo" id="homeCalTap">点一下日期，看那天有没有加班</span></div>' +
+      '<div class="bento-foot">' + calLegend() +
+      '<button class="link-btn" data-view="calendar">完整日历 →</button></div></section>';
 
-    html += '<section class="group"><div class="group-head"><h3>今日速览</h3><span class="line"></span></div><div class="today-grid">' +
-      '<button class="today-card" data-view="todo"><span class="t-ico blue">' + svg('list') + '</span><span class="t-body"><span class="t-title">待办清单 · 未完成</span><span class="t-value" id="todayTodo">' + undone + ' 项待处理</span></span><span class="t-arrow">' + svg('arrow') + '</span></button>' +
-      '<button class="today-card" data-view="note"><span class="t-ico amber">' + svg('note') + '</span><span class="t-body"><span class="t-title">我的便签</span><span class="t-value" id="todayNote">' + (noteText ? esc(noteText) : '还没有内容，点此记录') + '</span></span><span class="t-arrow">' + svg('arrow') + '</span></button>' +
-      '</div></section>';
+    html += '<section class="bento-card span5 note-big">' +
+      '<div class="bento-head"><h3>便签 · 备忘录</h3><span class="count" id="noteState"></span></div>' +
+      '<textarea id="homeNote" placeholder="随手记：材料截止时间、会议要点、要回的电话、领导交办的事…">' + esc(cfg.note || '') + '</textarea>' +
+      '<div class="bento-foot"><button class="link-btn" data-view="note">打开便签页 →</button></div></section>';
+    html += '</div>';
 
-    // 常用功能：统一收进「工具」一个入口
-    html += '<section class="group"><div class="group-head"><h3>常用功能</h3><span class="line"></span></div><div class="quick-tools" id="quickTools">' +
-      '<button class="quick-item" data-view="tools">' +
-      '<span class="quick-ico qi-blue">' + svg('grid') + '</span>' +
-      '<span class="quick-body"><b>工具</b><i>加班统计、宴席排座等内置功能</i></span>' +
-      '<span class="quick-arrow">' + svg('arrow') + '</span></button>' +
-      '</div></section>';
+    // ===== 第二行：待办备忘大卡（左）+ 工具卡（右）=====
+    var shownTools = cfg.tools.filter(function (t) { return t.show !== false; }).slice(0, 3);
+    html += '<div class="home-grid">';
+    html += '<section class="bento-card span7 todo-big">' +
+      '<div class="bento-head"><h3>待办 · 备忘</h3><span class="count" id="todoCount">未完成 ' + undone + ' 项</span><span class="spacer"></span>' +
+      '<button class="link-btn" data-view="todo">全部待办 →</button></div>' +
+      '<div class="todo-list" id="homeTodos">' + homeTodoRows() + '</div>' +
+      '<div class="inline-add"><input id="homeTodoInput" placeholder="加一条待办，回车即存"><button id="homeTodoAdd">添加</button></div></section>';
+
+    html += '<section class="bento-card span5 tool-big">' +
+      '<div class="bento-head"><h3>工具</h3><span class="count">' + shownTools.length + ' 个内置</span></div>' +
+      shownTools.map(function (t, i) {
+        var tone = ['qi-blue', 'qi-teal', 'qi-amber', 'qi-purple'][i % 4];
+        var iconName = t.id === 'overtime' ? 'clock' : t.id === 'seating' ? 'box' : 'grid';
+        return '<button class="tool-line" data-view="' + esc(t.id) + '">' +
+          '<span class="tl-ico ' + tone + '">' + svg(iconName) + '</span>' +
+          '<span class="tl-body"><b>' + esc(t.name) + '</b><i>' + esc(t.cat || '业务工具') + '</i></span>' +
+          svg('arrow') + '</button>';
+      }).join('') +
+      '<div class="bento-foot"><button class="link-btn" data-view="tools">全部工具 →</button></div></section>';
+    html += '</div>';
 
     c.innerHTML = html;
 
@@ -263,6 +413,75 @@
     $$('[data-view]', c).forEach(function (el) {
       el.onclick = function () { route(el.getAttribute('data-view')); };
     });
+
+    // ---- 首页日历交互（局部刷新，不打断便签输入）----
+    function bindHomeCalCells() {
+      $$('#homeCalBody .cal-cell[data-date]').forEach(function (cell) {
+        cell.onclick = function () {
+          var ds = cell.getAttribute('data-date');
+          var info = dayInfo(ds);
+          var ot2 = groupByDate()[ds];
+          var dow = new Date(mkDate(ds)).getDay();
+          var parts = [ds.slice(5) + ' ' + ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][dow]];
+          if (info) parts.push(info.name);
+          else if (dow === 0 || dow === 6) parts.push('周末');
+          if (ot2 && ot2.hours > 0) {
+            parts.push('加班 ' + fmtNum(ot2.hours) + ' 小时 · ¥' + fmtNum(ot2.sub));
+            var r = ot2.items[ot2.items.length - 1];
+            if (r && r.reason) parts.push(r.reason);
+          } else {
+            parts.push('没有加班记录');
+          }
+          $('#homeCalTap').textContent = parts.join(' · ');
+        };
+      });
+    }
+    function paintHomeCal() {
+      var body = $('#homeCalBody'); if (!body) return;
+      body.innerHTML = calendarGrid(hYear, hMonth, groupByDate(), true);
+      $('#hTitle').textContent = hYear + ' 年 ' + (hMonth + 1) + ' 月';
+      $('#homeCalNote').innerHTML = holistHTML(hYear, hMonth);
+      $('#homeCalTap').textContent = '点一下日期，看那天有没有加班';
+      bindHomeCalCells();
+    }
+    bindHomeCalCells();
+    $('#hPrev').onclick = function () { hMonth--; if (hMonth < 0) { hMonth = 11; hYear--; } paintHomeCal(); };
+    $('#hNext').onclick = function () { hMonth++; if (hMonth > 11) { hMonth = 0; hYear++; } paintHomeCal(); };
+    $('#hToday').onclick = function () { var n = new Date(); hYear = n.getFullYear(); hMonth = n.getMonth(); paintHomeCal(); };
+
+    // ---- 首页便签：边写边存 ----
+    var noteTimer;
+    $('#homeNote').oninput = function () {
+      cfg.note = this.value; save();
+      var st = $('#noteState'); st.textContent = '已保存';
+      clearTimeout(noteTimer);
+      noteTimer = setTimeout(function () { st.textContent = ''; }, 1600);
+    };
+
+    // ---- 首页待办：勾选 / 删除 / 新增 ----
+    $$('#homeTodos input[type=checkbox]').forEach(function (cb) {
+      cb.onchange = function () {
+        var i = +cb.getAttribute('data-i');
+        if (cfg.todos[i]) cfg.todos[i].done = cb.checked;
+        save(); renderHome();
+      };
+    });
+    $$('#homeTodos .x').forEach(function (b) {
+      b.onclick = function (ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        cfg.todos.splice(+b.getAttribute('data-del'), 1); save(); renderHome();
+      };
+    });
+    function addHomeTodo() {
+      var inp = $('#homeTodoInput');
+      var v = (inp.value || '').trim();
+      if (!v) return;
+      cfg.todos.push({ id: uid(), text: v, done: false });
+      save(); renderHome();
+      setTimeout(function () { var n = $('#homeTodoInput'); if (n) n.focus(); }, 20);
+    }
+    $('#homeTodoAdd').onclick = addHomeTodo;
+    $('#homeTodoInput').onkeydown = function (e) { if (e.key === 'Enter') addHomeTodo(); };
   }
 
   // ---------- 工具聚合页 ----------
@@ -291,7 +510,8 @@
   }
 
   // ---------- 工作日历 ----------
-  var calYear, calMonth; // 当前显示的年月
+  var calYear, calMonth; // 日历整页当前显示的年月
+  var hYear = null, hMonth = null; // 首页日历卡片当前显示的年月
   function readAllOvertime() {
     var list = [];
     try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
@@ -302,25 +522,17 @@
     var now = new Date();
     if (calYear == null) { calYear = now.getFullYear(); calMonth = now.getMonth(); }
     // 按日期聚合加班记录
-    var byDate = {};
-    readAllOvertime().forEach(function (e) {
-      if (!e || !e.date) return;
-      if (!byDate[e.date]) byDate[e.date] = { hours: 0, sub: 0, items: [] };
-      byDate[e.date].hours += Number(e.hours) || 0;
-      byDate[e.date].sub += entrySubsidy(e.type, e.hours);
-      byDate[e.date].items.push(e);
-    });
+    var byDate = groupByDate();
     // 该月汇总
-    var prefix = calYear + '-' + String(calMonth + 1).padStart(2, '0');
+    var prefix = calYear + '-' + pad2(calMonth + 1);
     var mHours = 0, mSub = 0, mDays = 0;
     Object.keys(byDate).forEach(function (d) {
       if (d.indexOf(prefix) === 0) { mHours += byDate[d].hours; mSub += byDate[d].sub; if (byDate[d].hours > 0) mDays++; }
     });
-    var todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
 
     var html = '<div class="hero"><div class="hero-left"><div class="hero-avatar">历</div>' +
       '<div class="hero-text"><div class="hero-eyebrow">工作日历</div><h2>' + calYear + '年' + (calMonth + 1) + '月</h2>' +
-      '<p>粉色标记＝有加班的日期，点日期看明细。周末与节假日一目了然</p></div></div>' +
+      '<p>周末与法定节假日高亮显示，「休」为放假日、「班」为调休上班日，点日期看当天加班明细</p></div></div>' +
       '<div class="hero-stamp">本月 ' + mDays + ' 天加班</div></div>';
 
     // 月度小结
@@ -328,27 +540,12 @@
       '<div class="cal-sum"><span>本月补贴</span><b>¥ ' + fmtNum(mSub) + '</b></div>' +
       '<div class="cal-sum"><span>加班天数</span><b>' + mDays + ' <i>天</i></b></div></div>';
 
-    // 日历网格
-    var first = new Date(calYear, calMonth, 1).getDay();
-    var days = new Date(calYear, calMonth + 1, 0).getDate();
+    // 日历网格（与首页共用 calendarGrid，周末/节假日高亮规则完全一致）
     html += '<div class="cal-card"><div class="cal-nav">' +
       '<button id="calPrev">‹ 上月</button><div class="cal-title">' + calYear + ' 年 ' + (calMonth + 1) + ' 月</div><button id="calNext">下月 ›</button>' +
       '<button id="calToday" class="cal-today">回到本月</button></div>';
-    html += '<div class="cal-week">' + ['日', '一', '二', '三', '四', '五', '六'].map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>';
-    html += '<div class="cal-grid">';
-    for (var i = 0; i < first; i++) html += '<div class="cal-cell empty"></div>';
-    for (var d = 1; d <= days; d++) {
-      var ds = prefix + '-' + String(d).padStart(2, '0');
-      var dow = new Date(calYear, calMonth, d).getDay();
-      var cls = 'cal-cell';
-      if (dow === 0 || dow === 6) cls += ' weekend';
-      if (ds === todayStr) cls += ' today';
-      var info = byDate[ds];
-      if (info && info.hours > 0) cls += ' hasot';
-      html += '<div class="' + cls + '" data-date="' + ds + '"><span class="cal-d">' + d + '</span>' +
-        (info && info.hours > 0 ? '<span class="cal-ot">' + fmtNum(info.hours) + 'h</span>' : '') + '</div>';
-    }
-    html += '</div></div>';
+    html += calendarGrid(calYear, calMonth, byDate, false);
+    html += holistHTML(calYear, calMonth) + calLegend() + '</div>';
 
     // 点选日期的明细区
     html += '<div class="cal-detail" id="calDetail"><div class="empty"><span class="empty-ico">' + svg('calendar') + '</span><span>点上面的日期，看当天加班明细</span></div></div>';
@@ -362,9 +559,12 @@
       cell.onclick = function () {
         var ds = cell.getAttribute('data-date');
         var info = byDate[ds];
+        var di = dayInfo(ds);
         var box = $('#calDetail');
+        var dow = new Date(mkDate(ds)).getDay();
+        var tagText = di ? di.name : ((dow === 0 || dow === 6) ? '周末' : '工作日');
         if (!info || !info.items.length) {
-          box.innerHTML = '<div class="panel-head"><h3>' + ds + '</h3><span class="count">无加班记录</span></div><div class="empty"><span class="empty-ico">' + svg('calendar') + '</span><span>这一天没有加班记录</span></div>';
+          box.innerHTML = '<div class="panel-head"><h3>' + ds + ' · ' + esc(tagText) + '</h3><span class="count">无加班记录</span></div><div class="empty"><span class="empty-ico">' + svg('calendar') + '</span><span>这一天没有加班记录</span></div>';
           return;
         }
         var rows = info.items.map(function (e) {
@@ -372,7 +572,7 @@
             '<div class="rdesc">' + esc(e.reason || '加班') + '　' + esc(e.start || '') + '-' + esc(e.end || '') + '</div>' +
             '<div class="rhours"><b>' + fmtNum(e.hours) + '</b> h</div><div class="rsub">¥' + fmtNum(entrySubsidy(e.type, e.hours)) + '</div></div>';
         }).join('');
-        box.innerHTML = '<div class="panel-head"><h3>' + ds + '</h3><span class="count">' + info.items.length + ' 条 · 合计 ' + fmtNum(info.hours) + 'h / ¥' + fmtNum(info.sub) + '</span></div><div class="recent-list">' + rows + '</div>';
+        box.innerHTML = '<div class="panel-head"><h3>' + ds + ' · ' + esc(tagText) + '</h3><span class="count">' + info.items.length + ' 条 · 合计 ' + fmtNum(info.hours) + 'h / ¥' + fmtNum(info.sub) + '</span></div><div class="recent-list">' + rows + '</div>';
       };
     });
   }
