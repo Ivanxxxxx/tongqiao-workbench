@@ -1,52 +1,42 @@
 <!DOCTYPE html>
-<!-- build: v2.0 数据仪表盘版 · 固定用户徐梦华/统侨科 -->
+<!-- build: v3.0 粉色系 · 顶部导航 · 无侧栏 -->
 <html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>统侨科工作台</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f6fed'/%3E%3Cpath d='M17 25h13v21H17zM34 17h13v29H34z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23e07ba4'/%3E%3Cpath d='M17 26h13v21H17zM34 18h13v29H34z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
 <div class="app">
-  <!-- 侧边栏 -->
-  <aside class="sidebar">
+  <!-- 顶部栏：品牌 + 横向导航 + 操作 -->
+  <header class="topbar">
     <div class="brand">
       <div class="logo">统</div>
       <div class="brand-text">
         <h1>统侨科工作台</h1>
-        <div class="sub">党群工作部 · 个人工作台</div>
+        <div class="sub">党群工作部 · 徐梦华</div>
       </div>
     </div>
-    <nav class="nav" id="nav" aria-label="主导航">
-      <div class="nav-label">工作区</div>
-      <div id="navModules"></div>
-      <div class="nav-label">我的</div>
-      <button class="nav-item" data-view="todo">
-        <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12 2.7 2.7L16.5 9"/></svg></span>
-        <span>待办清单</span>
-      </button>
-      <button class="nav-item" data-view="links">
-        <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.6 1.6"/><path d="M14 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.6-1.6"/></svg></span>
-        <span>常用网址</span>
-      </button>
-      <button class="nav-item" data-view="note">
-        <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l11-11-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg></span>
-        <span>便签</span>
-      </button>
-    </nav>
-    <div class="sidebar-foot">
-      <div class="sf-line"><span class="sf-dot"></span>本机存储 · 不联网上传</div>
-      <div class="sf-sub">党群工作部 统侨科 · 徐梦华</div>
-    </div>
-  </aside>
 
-  <!-- 主体 -->
-  <div class="main">
-    <header class="topbar">
-      <div class="crumb" id="crumb">工作区 / <b>首页</b></div>
-      <div class="spacer"></div>
+    <nav class="nav" id="nav" aria-label="主导航">
+      <div class="nav-scroll">
+        <div id="navModules"></div>
+        <span class="nav-sep"></span>
+        <button class="nav-item" data-view="todo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12 2.7 2.7L16.5 9"/></svg><span>待办</span>
+        </button>
+        <button class="nav-item" data-view="links">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.6 1.6"/><path d="M14 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.6-1.6"/></svg><span>网址</span>
+        </button>
+        <button class="nav-item" data-view="note">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l11-11-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg><span>便签</span>
+        </button>
+      </div>
+    </nav>
+
+    <div class="top-actions">
       <button class="tb-btn" id="btnTheme" title="主题设置">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9c0-1.2-.24-2.35-.67-3.4A7 7 0 0 1 12 3z"/></svg>
         <span>主题</span>
@@ -55,8 +45,14 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
         <span>自定义</span>
       </button>
-    </header>
+    </div>
+  </header>
+
+  <!-- 主体 -->
+  <div class="wrap">
+    <div class="crumb" id="crumb">工作区 / <b>首页</b></div>
     <main class="content" id="content"></main>
+    <div class="foot-note">本机存储 · 不联网上传　|　党群工作部 统侨科 · 徐梦华</div>
   </div>
 </div>
 
@@ -66,6 +62,6 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="app.js"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
