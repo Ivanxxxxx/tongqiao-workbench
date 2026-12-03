@@ -317,11 +317,25 @@ h1,h2,h3,h4,.stat-num b,.cal-sum b,.rdate b,.why-num{
   border:var(--hero-border);
   border-radius:var(--radius-hero);padding:var(--hero-pad);color:var(--hero-fg);
   box-shadow:var(--shadow-lg);
+  display:flex;align-items:center;gap:20px;justify-content:space-between;flex-wrap:wrap;
 }
+/* 头图内嵌关键指标（不再单独占一排卡片） */
+.hero-kpi{
+  display:flex;align-items:center;gap:20px;flex:0 0 auto;
+  background:var(--hero-chip);border:1px solid var(--hero-chip-line);
+  border-radius:var(--radius-s);padding:13px 22px;
+}
+.hero-kpi .kpi{min-width:84px}
+.hero-kpi .kpi b{
+  display:block;font-family:var(--font-h);font-weight:var(--h-weight);
+  font-size:30px;line-height:1.05;letter-spacing:-.02em;
+}
+.hero-kpi .kpi i{display:block;font-style:normal;font-size:11px;opacity:.86;margin-top:4px;white-space:nowrap}
+.hero-kpi .kpi-sep{width:1px;height:40px;background:var(--hero-chip-line);flex:0 0 1px}
 .hero:after{content:"";position:absolute;right:-50px;top:-90px;width:250px;height:250px;border-radius:50%;background:#fff;opacity:var(--hero-deco);pointer-events:none}
 .hero:before{content:"";position:absolute;right:110px;bottom:-130px;width:190px;height:190px;border-radius:50%;background:#fff;opacity:var(--hero-deco);pointer-events:none}
 .hero>*{position:relative;z-index:1}
-.hero-left{display:flex;align-items:center;gap:15px;min-width:0}
+.hero-left{display:flex;align-items:center;gap:15px;min-width:0;flex:1 1 auto}
 .hero-avatar{
   width:52px;height:52px;border-radius:var(--ico-radius);flex:0 0 auto;
   background:var(--hero-chip);border:1.5px solid var(--hero-chip-line);
@@ -543,6 +557,8 @@ input:focus,textarea:focus{outline:none;border-color:var(--brand)}
 
 /* ===== 首页 Bento 网格 ===== */
 .home-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--gap);margin-bottom:var(--sec-gap);align-items:stretch}
+.span8{grid-column:span 8}
+.span4{grid-column:span 4}
 .span7{grid-column:span 7}
 .span5{grid-column:span 5}
 .bento-card{
@@ -554,19 +570,26 @@ input:focus,textarea:focus{outline:none;border-color:var(--brand)}
 .bento-head .count{font-size:11px;color:var(--soft)}
 .bento-head .spacer{flex:1 1 auto}
 .bento-foot{margin-top:auto;padding-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.hint-inline{font-size:11px;color:var(--soft)}
 
 /* 大便签卡 */
 .note-big textarea{
   flex:1 1 auto;width:100%;min-height:190px;resize:none;
-  border:var(--border-w) solid var(--line);border-radius:var(--radius-s);
-  padding:12px 14px;font-size:13.5px;line-height:1.85;
+  border:0;border-radius:var(--radius-s);
+  padding:14px 16px;font-size:13.5px;line-height:1.9;
   background:var(--bg);color:var(--txt);font-family:inherit;
+  transition:background .15s,box-shadow .15s;
 }
-.note-big textarea:focus{outline:none;border-color:var(--brand)}
+.note-big textarea:focus{outline:none;background:var(--card-2);box-shadow:inset 0 0 0 1.5px var(--brand)}
 
 /* 大待办卡 */
-.todo-big{min-height:326px}
 .todo-big .todo-list{flex:0 0 auto;overflow-y:auto;max-height:290px}
+.todo-big .todo-item .x{opacity:.32;transition:opacity .15s,color .15s}
+.todo-big .todo-item:hover .x{opacity:1}
+.todo-big .inline-add{max-width:460px}
+.todo-big .todo-grid{column-count:3;column-gap:26px}
+.todo-big .todo-grid .todo-item{border-bottom:1px solid var(--line-2);break-inside:avoid;page-break-inside:avoid}
+.todo-big .todo-col-empty{font-size:12.5px;color:var(--soft);padding:9px 0}
 .todo-big .todo-item{padding:8px 0}
 .todo-big .todo-item .txt{font-size:13.5px;line-height:1.5;word-break:break-all}
 .todo-big .inline-add{margin-top:10px}
@@ -644,16 +667,16 @@ input:focus,textarea:focus{outline:none;border-color:var(--brand)}
 .cal-footline .cal-holist{display:inline;margin-top:0}
 .cal-holist b{color:var(--amber);font-weight:700}
 .cal-tapinfo{font-size:11.5px;color:var(--brand);font-weight:600;margin-top:8px;min-height:17px;line-height:1.6;word-break:break-all}
-.cal-footline{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:9px;font-size:11.5px;line-height:1.6}
+.cal-footline{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:9px;font-size:11.5px;line-height:1.6}
 .cal-footline #homeCalNote{margin:0;font-size:11.5px;color:var(--muted)}
 .cal-footline .cal-tapinfo{margin:0}
 .cal-detail{background:var(--card);border:var(--border-w) solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
 .cal-detail .recent-row{padding-left:18px;padding-right:18px}
 
 /* 首页迷你日历 */
-.cal-grid.mini .cal-cell{height:40px;padding-top:5px;gap:2px;border-radius:var(--radius-xs)}
-.cal-grid.mini .cal-d{font-size:12.5px}
-.cal-grid.mini .cal-badge{font-size:8.5px;padding:0 2px}
+.cal-grid.mini .cal-cell{height:44px;padding-top:0;gap:3px;justify-content:center;border-radius:var(--radius-xs)}
+.cal-grid.mini .cal-d{font-size:14px;line-height:1.1}
+.cal-grid.mini .cal-badge{font-size:9px;padding:0 3px}
 .cal-grid.mini .cal-otdot{width:5px;height:5px;border-radius:50%;background:var(--brand);display:block}
 
 /* ===== 通讯录 ===== */
@@ -680,7 +703,8 @@ input:focus,textarea:focus{outline:none;border-color:var(--brand)}
 /* ===== 响应式 ===== */
 @media(max-width:1100px){
   .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .span7,.span5{grid-column:span 12}
+  .span8,.span4,.span7,.span5{grid-column:span 12}
+  .todo-big .todo-grid{column-count:2}
   .topbar{gap:12px;padding:10px 16px}
   .brand .sub{display:none}
   .tb-btn span{display:none}
@@ -688,6 +712,9 @@ input:focus,textarea:focus{outline:none;border-color:var(--brand)}
 }
 @media(max-width:760px){
   .cal-summary{grid-template-columns:1fr}
+  .todo-big .todo-grid{column-count:1}
+  .hero-kpi{width:100%;justify-content:space-between;gap:12px;padding:11px 16px}
+  .hero-kpi .kpi b{font-size:25px}
   .theme-cards{grid-template-columns:1fr}
   .contact-bar{flex-wrap:wrap}
   .contact-grid{grid-template-columns:1fr}
