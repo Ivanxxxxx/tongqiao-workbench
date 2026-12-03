@@ -72,17 +72,22 @@
   // ---------- 导航渲染 ----------
   function renderNav(active) {
     var box = $('#navModules');
-    var shown = cfg.tools.filter(function (t) { return t.show !== false; });
-    box.innerHTML = '<button class="nav-item ' + (active === 'home' ? 'active' : '') + '" data-view="home"><span class="ico">⌂</span><span>首页</span></button>' +
-      shown.map(function (t) {
-        return '<button class="nav-item ' + (active === t.id ? 'active' : '') + '" data-view="' + esc(t.id) + '"><span class="ico">' + esc(t.icon) + '</span><span>' + esc(t.name) + '</span></button>';
-      }).join('');
-    // 固定项（待办/网址/便签）也要正确高亮或取消高亮
+    // 两个工具合并为一个「工具」入口，不再平铺在导航里
+    box.innerHTML = '<button class="nav-item" data-view="home"><span class="ico">' + svgIcon('home') + '</span><span>首页</span></button>' +
+      '<button class="nav-item" data-view="tools"><span class="ico">' + svgIcon('grid') + '</span><span>工具</span></button>';
     $$('#nav .nav-item').forEach(function (b) {
       var v = b.getAttribute('data-view');
       b.classList.toggle('active', v === active);
       b.onclick = function () { route(v); };
     });
+  }
+  // 简易内联图标（国产浏览器兼容，不依赖外部资源）
+  function svgIcon(name) {
+    var P = {
+      home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+      grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'
+    };
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">' + (P[name] || P.grid) + '</svg>';
   }
   function setCrumb(name) { $('#crumb').innerHTML = '工作区 / <b>' + esc(name) + '</b>'; }
 
@@ -93,8 +98,10 @@
     var tool = cfg.tools.filter(function (t) { return t.id === view; })[0];
     if (view === 'home') {
       renderNav('home'); setCrumb('首页'); renderHome();
+    } else if (view === 'tools') {
+      renderNav('tools'); setCrumb('工具'); renderTools();
     } else if (tool) {
-      renderNav(view); setCrumb(tool.name); renderModule(tool);
+      renderNav('tools'); setCrumb(tool.name); renderModule(tool);
     } else if (view === 'todo' || view === 'links' || view === 'note') {
       renderNav(view);
       setCrumb({ todo: '待办清单', links: '常用网址', note: '便签' }[view]);
@@ -138,6 +145,7 @@
       chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
       arrow: '<path d="M9 6l6 6-6 6"/>',
       box: '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/>',
+      grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
       note: '<path d="M4 20h4l11-11-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>',
       calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'
     };
@@ -213,19 +221,13 @@
       '<button class="today-card" data-view="note"><span class="t-ico amber">' + svg('note') + '</span><span class="t-body"><span class="t-title">我的便签</span><span class="t-value" id="todayNote">' + (noteText ? esc(noteText) : '还没有内容，点此记录') + '</span></span><span class="t-arrow">' + svg('arrow') + '</span></button>' +
       '</div></section>';
 
-    // 常用功能（快捷入口，非大卡片）
-    var shown = cfg.tools.filter(function (t) { return t.show !== false; });
-    html += '<section class="group"><div class="group-head"><h3>常用功能</h3><span class="count">' + shown.length + '</span><span class="line"></span>' +
-      '<button class="link-btn" id="addTool">管理 →</button></div><div class="quick-tools" id="quickTools">';
-    shown.forEach(function (t, i) {
-      var tone = ['qi-blue', 'qi-teal', 'qi-amber', 'qi-purple'][i % 4];
-      var iconName = t.id === 'overtime' ? 'clock' : t.id === 'seating' ? 'box' : 'box';
-      html += '<button class="quick-item" data-view="' + esc(t.id) + '" data-id="' + esc(t.id) + '">' +
-        '<span class="quick-ico ' + tone + '">' + svg(iconName) + '</span>' +
-        '<span class="quick-body"><b>' + esc(t.name) + '</b><i>' + esc(t.desc || '') + '</i></span>' +
-        '<span class="quick-arrow">' + svg('arrow') + '</span></button>';
-    });
-    html += '</div></section>';
+    // 常用功能：统一收进「工具」一个入口
+    html += '<section class="group"><div class="group-head"><h3>常用功能</h3><span class="line"></span></div><div class="quick-tools" id="quickTools">' +
+      '<button class="quick-item" data-view="tools">' +
+      '<span class="quick-ico qi-blue">' + svg('grid') + '</span>' +
+      '<span class="quick-body"><b>工具</b><i>加班统计、宴席排座等内置功能</i></span>' +
+      '<span class="quick-arrow">' + svg('arrow') + '</span></button>' +
+      '</div></section>';
 
     c.innerHTML = html;
 
@@ -233,18 +235,42 @@
     $$('[data-view]', c).forEach(function (el) {
       el.onclick = function () { route(el.getAttribute('data-view')); };
     });
-    $('#addTool').onclick = function () { openDrawer('tools'); };
+  }
+
+  // ---------- 工具聚合页 ----------
+  function renderTools() {
+    var c = $('#content');
+    var shown = cfg.tools.filter(function (t) { return t.show !== false; });
+    var html = '<div class="hero"><div class="hero-left">' +
+      '<div class="hero-avatar">工</div>' +
+      '<div class="hero-text"><div class="hero-eyebrow">内置工具</div>' +
+      '<h2>工具箱</h2><p>工作台自带功能，点开即用，数据都留在本机</p></div></div>' +
+      '<div class="hero-stamp">' + shown.length + ' 个工具</div></div>';
+    html += '<div class="quick-tools">';
+    shown.forEach(function (t, i) {
+      var tone = ['qi-blue', 'qi-teal', 'qi-amber', 'qi-purple'][i % 4];
+      var iconName = t.id === 'overtime' ? 'clock' : t.id === 'seating' ? 'box' : 'grid';
+      html += '<button class="quick-item tool-entry" data-view="' + esc(t.id) + '">' +
+        '<span class="quick-ico ' + tone + '">' + svg(iconName) + '</span>' +
+        '<span class="quick-body"><b>' + esc(t.name) + '</b><i>' + esc(t.desc || '') + '</i></span>' +
+        '<span class="quick-arrow">' + svg('arrow') + '</span></button>';
+    });
+    html += '</div>';
+    c.innerHTML = html;
+    $$('[data-view]', c).forEach(function (el) {
+      el.onclick = function () { route(el.getAttribute('data-view')); };
+    });
   }
 
   // 模块内打开（原生内嵌，不做外链跳转）
   function renderModule(tool) {
     var c = $('#content');
     c.innerHTML = '<div class="module-frame">' +
-      '<div class="module-bar"><button class="back" id="modBack">← 返回工作台</button>' +
+      '<div class="module-bar"><button class="back" id="modBack">← 返回工具</button>' +
       '<span class="name">' + esc(tool.icon) + ' ' + esc(tool.name) + '</span>' +
       '<span class="tip">工作台内置功能 · 数据保存在本机</span></div>' +
       '<iframe class="module-app" id="modFrame" src="' + esc(tool.path) + '" title="' + esc(tool.name) + '"></iframe></div>';
-    $('#modBack').onclick = function () { route('home'); };
+    $('#modBack').onclick = function () { route('tools'); };
     var f = $('#modFrame');
     f.style.height = Math.max(560, (window.innerHeight - 190)) + 'px';
     f.onload = function () {
