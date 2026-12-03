@@ -12,7 +12,7 @@
   ];
   var DEFAULT_CFG = {
     theme: 'light',
-    brand: '#2f6fed',
+    brand: '#e0789f',
     density: 1,
     siteName: '统侨科工作台',
     greeting: '你好，今天也把事情安排得明明白白。',
@@ -368,7 +368,7 @@
           var v = x.split(':'); return '<button data-v="' + v[0] + '" class="' + (cfg.theme === v[0] ? 'on' : '') + '">' + v[1] + '</button>';
         }).join('') + '</div></div>' +
         '<div class="field"><label>主题色</label><div class="swatch" id="brandSw">' +
-        ['#2f6fed', '#0d9488', '#7c3aed', '#d97706', '#dc2626', '#0891b2'].map(function (c) {
+        ['#e0789f', '#d2556f', '#a78bcf', '#c0849e', '#d98ba6', '#b07ba8'].map(function (c) {
           return '<button data-v="' + c + '" style="background:' + c + '" class="' + (cfg.brand.toLowerCase() === c ? 'on' : '') + '"></button>';
         }).join('') + '</div></div>' +
         '<div class="field"><label>卡片密度</label><div class="seg" id="densSeg">' +
