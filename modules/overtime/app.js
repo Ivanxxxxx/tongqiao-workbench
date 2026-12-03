@@ -422,10 +422,11 @@
   }
 
   // ---------- 事件 ----------
-  $('btnLogin').onclick = doLogin;
-  $('loginName').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
-  $('loginDept').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
-  $('btnLogout').onclick = logout;
+  // 固定用户（工作台内置）：登录/退出控件不再使用，做空值保护避免历史 DOM 绑定报错
+  if ($('btnLogin')) $('btnLogin').onclick = doLogin;
+  if ($('loginName')) $('loginName').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+  if ($('loginDept')) $('loginDept').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+  if ($('btnLogout')) { $('btnLogout').style.display = 'none'; }
   $('btnAdd').onclick = addOrUpdate;
   $('btnClearForm').onclick = () => { editingId = null; $('btnAdd').textContent = '添加记录'; clearForm(); $('formTip').textContent = ''; };
   $('fStart').addEventListener('change', updateHoursPreview);
@@ -460,11 +461,12 @@
   // 原生 time 输入无需初始化
 
   // ---------- 启动 ----------
+  // 工作台内置应用：固定使用人，免登录。数据 key 沿用 tq_entries_徐梦华，与历史数据兼容。
+  var FIXED_USER = { name: '徐梦华', dept: '统侨科' };
   try {
-    const saved = JSON.parse(localStorage.getItem(LS_CURRENT) || 'null');
-    if (saved && saved.name) { enterApp(saved); }   // 已登录过：直接进，免输
-    else { showLogin(null); }                        // 首次：显示登录屏
+    localStorage.setItem(LS_CURRENT, JSON.stringify(FIXED_USER));
+    enterApp(FIXED_USER);
   } catch (e) {
-    showLogin(null);
+    enterApp(FIXED_USER);
   }
 })();
