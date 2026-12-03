@@ -188,6 +188,38 @@
     _holidayMap = map;
     return map;
   }
+  // 某月里有加班记录的天数
+  function otDays(byDate, y, m) {
+    var pre = y + '-' + pad2(m + 1), n = 0;
+    Object.keys(byDate).forEach(function (k) { if (k.indexOf(pre) === 0 && byDate[k].hours > 0) n++; });
+    return n;
+  }
+  // 下一个法定节假日（用于首页倒计时）
+  function nextHoliday() {
+    var t0 = mkDate(dstr(new Date())).getTime();
+    var best = null;
+    Object.keys(HOLIDAY_TABLE).forEach(function (y) {
+      (HOLIDAY_TABLE[y].holidays || []).forEach(function (h) {
+        var s = mkDate(y + '-' + h[0]), e = mkDate(y + '-' + h[1]);
+        if (e.getTime() < t0) return;              // 已经放完的跳过
+        if (!best || s.getTime() < best.s.getTime()) {
+          best = { name: h[2], s: s, e: e, days: Math.round((s.getTime() - t0) / 86400000) };
+        }
+      });
+    });
+    return best;
+  }
+  // 头图副标题：节假日倒计时 + 本月加班次数
+  function heroSubText(ot, nh) {
+    var parts = [];
+    if (nh) {
+      if (nh.days > 0) parts.push('距' + nh.name + '还有 ' + nh.days + ' 天');
+      else if (nh.days === 0) parts.push('今天是' + nh.name);
+      else parts.push(nh.name + '假期第 ' + (1 - nh.days) + ' 天');
+    }
+    parts.push(ot.count ? '本月加班 ' + ot.count + ' 次' : '本月还没有加班记录');
+    return parts.join('　·　');
+  }
   function dayInfo(ds) { return holidayMap()[ds] || null; }
   // 某月内的法定节假日区间（用于日历下方文字提示）
   function monthHolidays(year, month) {
@@ -305,18 +337,15 @@
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (P[name] || P.box) + '</svg>';
   }
 
-  // 首页待办卡的行（未完成在前，最多 7 条）
+  // 首页待办卡的行（保持录入顺序，勾选后不跳动；最多显示 9 条）
   function homeTodoRows() {
     var list = cfg.todos || [];
-    if (!list.length) return '<div class="empty" style="padding:16px 8px"><span>还没有待办，在下面加一条</span></div>';
-    var open = [], done = [];
-    list.forEach(function (t, i) { (t.done ? done : open).push({ t: t, i: i }); });
-    var show = open.concat(done).slice(0, 7);
-    return show.map(function (x) {
-      return '<div class="todo-item' + (x.t.done ? ' done' : '') + '">' +
-        '<input type="checkbox" data-i="' + x.i + '"' + (x.t.done ? ' checked' : '') + '>' +
-        '<span class="txt">' + esc(x.t.text) + '</span>' +
-        '<button class="x" data-del="' + x.i + '" title="删除">✕</button></div>';
+    if (!list.length) return '<div class="todo-col-empty">还没有待办，在下面加一条</div>';
+    return list.slice(0, 9).map(function (t, i) {
+      return '<div class="todo-item' + (t.done ? ' done' : '') + '">' +
+        '<input type="checkbox" data-i="' + i + '"' + (t.done ? ' checked' : '') + '>' +
+        '<span class="txt">' + esc(t.text) + '</span>' +
+        '<button class="x" data-del="' + i + '" title="删除">✕</button></div>';
     }).join('');
   }
 
@@ -334,43 +363,27 @@
     var noteText = (cfg.note || '').replace(/\s+/g, ' ').trim();
     if (noteText.length > 22) noteText = noteText.slice(0, 22) + '…';
 
-    var totalH = ot.wk + ot.we + ot.ho || 1;
-    var wkP = Math.round(ot.wk / totalH * 100), weP = Math.round(ot.we / totalH * 100), hoP = Math.round(ot.ho / totalH * 100);
+    var nh = nextHoliday();
 
     var html = '';
-    // 欢迎区
+    // ===== 顶部：身份条 + 两个关键指标（原 4 张数据卡收敛成 2 个数字，省掉一整排）=====
     html += '<div class="hero"><div class="hero-left">' +
       '<div class="hero-avatar">徐</div>' +
-      '<div class="hero-text"><div class="hero-eyebrow">' + esc(cfg.siteName || '统侨科工作台') + '</div>' +
+      '<div class="hero-text"><div class="hero-eyebrow" id="heroMeta">' + dateStr + ' · 党群工作部 统侨科</div>' +
       '<h2 id="heroGreet">' + greet + '，徐梦华</h2>' +
-      '<p id="heroMeta">' + dateStr + ' · 党群工作部 统侨科 · ' + esc(cfg.greeting || '今天也把事情安排得明明白白。') + '</p></div></div>' +
-      '<div class="hero-stamp">个人工作台</div></div>';
+      '<p id="heroSub">' + heroSubText(ot, nh) + '</p></div></div>' +
+      '<div class="hero-kpi">' +
+      '<div class="kpi"><b id="statHoursNum">' + fmtNum(ot.hours) + '</b><i>本月加班 · 小时</i></div>' +
+      '<div class="kpi-sep"></div>' +
+      '<div class="kpi"><b id="statSubsidyNum">' + fmtNum(ot.subsidy) + '</b><i>本月补贴 · 元</i></div>' +
+      '</div></div>';
 
-    // 加班数据仪表盘
-    html += '<section class="group"><div class="group-head"><h3>加班数据概览</h3><span class="count">' + esc(ot.month) + '</span><span class="line"></span>' +
-      '<button class="link-btn" data-view="overtime">查看明细 →</button></div>' +
-      '<div class="stat-grid">' +
-      '<div class="stat-card" id="statHours"><div class="stat-top"><span class="stat-label">本月加班时长</span><span class="stat-ico blue">' + svg('clock') + '</span></div>' +
-      '<div class="stat-num"><b id="statHoursNum">' + fmtNum(ot.hours) + '</b><i>小时</i></div>' +
-      '<div class="stat-foot"><span class="stat-tag">工作日 ' + fmtNum(ot.wk) + ' · 双休 ' + fmtNum(ot.we) + ' · 法定 ' + fmtNum(ot.ho) + '</span></div></div>' +
-      '<div class="stat-card" id="statSubsidy"><div class="stat-top"><span class="stat-label">本月加班补贴</span><span class="stat-ico teal">' + svg('coin') + '</span></div>' +
-      '<div class="stat-num"><b id="statSubsidyNum">' + fmtNum(ot.subsidy) + '</b><i>元</i></div>' +
-      '<div class="stat-foot"><span class="stat-tag up">按统侨标准自动核算</span></div></div>' +
-      '<div class="stat-card" id="statCount"><div class="stat-top"><span class="stat-label">本月加班次数</span><span class="stat-ico purple">' + svg('list') + '</span></div>' +
-      '<div class="stat-num"><b id="statCountNum">' + ot.count + '</b><i>次</i></div>' +
-      '<div class="stat-foot"><span class="stat-tag">' + (ot.count ? '最近更新 ' + esc(String(ot.recent[0].date).slice(5)) : '暂无记录') + '</span></div></div>' +
-      '<div class="stat-card" id="statBreakdown"><div class="stat-top"><span class="stat-label">加班类型分布</span><span class="stat-ico amber">' + svg('chart') + '</span></div>' +
-      '<div class="stat-num"><b>' + (ot.count ? '3' : '0') + '</b><i>类</i></div>' +
-      '<div class="stack-bar"><span class="seg-wk" style="width:' + (ot.count ? wkP : 0) + '%"></span><span class="seg-we" style="width:' + (ot.count ? weP : 0) + '%"></span><span class="seg-ho" style="width:' + (ot.count ? hoP : 0) + '%"></span></div>' +
-      '<div class="bd-legend"><span><i class="dot wk"></i>工作日 <b id="bdWkNum">' + fmtNum(ot.wk) + '</b></span><span><i class="dot we"></i>双休 <b id="bdWeNum">' + fmtNum(ot.we) + '</b></span><span><i class="dot ho"></i>法定 <b id="bdHoNum">' + fmtNum(ot.ho) + '</b></span></div></div>' +
-      '</div></section>';
-
-    // ===== 第一行：日历卡（左）+ 便签大卡（右）=====
+    // ===== 第一行：日历（主视图，最大）+ 便签（竖长窄卡）=====
     if (hYear == null) { hYear = d.getFullYear(); hMonth = d.getMonth(); }
     var byDate = groupByDate();
     html += '<div class="home-grid">';
-    html += '<section class="bento-card span7">' +
-      '<div class="bento-head"><h3>日历</h3><span class="count">周末、法定节假日已高亮</span></div>' +
+    html += '<section class="bento-card span8">' +
+      '<div class="bento-head"><h3>日历</h3><span class="count">本月 ' + otDays(byDate, hYear, hMonth) + ' 天有加班</span></div>' +
       '<div class="cal-nav"><button id="hPrev">‹ 上月</button><div class="cal-title" id="hTitle">' + hYear + ' 年 ' + (hMonth + 1) + ' 月</div>' +
       '<button id="hNext">下月 ›</button><button id="hToday" class="cal-today">本月</button></div>' +
       '<div id="homeCalBody">' + calendarGrid(hYear, hMonth, byDate, true) + '</div>' +
@@ -379,33 +392,18 @@
       '<div class="bento-foot">' + calLegend() +
       '<button class="link-btn" data-view="calendar">完整日历 →</button></div></section>';
 
-    html += '<section class="bento-card span5 note-big">' +
+    html += '<section class="bento-card span4 note-big">' +
       '<div class="bento-head"><h3>便签 · 备忘录</h3><span class="count" id="noteState"></span></div>' +
       '<textarea id="homeNote" placeholder="随手记：材料截止时间、会议要点、要回的电话、领导交办的事…">' + esc(cfg.note || '') + '</textarea>' +
       '<div class="bento-foot"><button class="link-btn" data-view="note">打开便签页 →</button></div></section>';
     html += '</div>';
 
-    // ===== 第二行：待办备忘大卡（左）+ 工具卡（右）=====
-    var shownTools = cfg.tools.filter(function (t) { return t.show !== false; }).slice(0, 3);
-    html += '<div class="home-grid">';
-    html += '<section class="bento-card span7 todo-big">' +
+    // ===== 第二行：待办通栏（三列瀑布，一屏看得到全部）=====
+    html += '<section class="bento-card todo-big">' +
       '<div class="bento-head"><h3>待办 · 备忘</h3><span class="count" id="todoCount">未完成 ' + undone + ' 项</span><span class="spacer"></span>' +
       '<button class="link-btn" data-view="todo">全部待办 →</button></div>' +
-      '<div class="todo-list" id="homeTodos">' + homeTodoRows() + '</div>' +
+      '<div class="todo-grid" id="homeTodos">' + homeTodoRows() + '</div>' +
       '<div class="inline-add"><input id="homeTodoInput" placeholder="加一条待办，回车即存"><button id="homeTodoAdd">添加</button></div></section>';
-
-    html += '<section class="bento-card span5 tool-big">' +
-      '<div class="bento-head"><h3>工具</h3><span class="count">' + shownTools.length + ' 个内置</span></div>' +
-      shownTools.map(function (t, i) {
-        var tone = ['qi-blue', 'qi-teal', 'qi-amber', 'qi-purple'][i % 4];
-        var iconName = t.id === 'overtime' ? 'clock' : t.id === 'seating' ? 'box' : 'grid';
-        return '<button class="tool-line" data-view="' + esc(t.id) + '">' +
-          '<span class="tl-ico ' + tone + '">' + svg(iconName) + '</span>' +
-          '<span class="tl-body"><b>' + esc(t.name) + '</b><i>' + esc(t.cat || '业务工具') + '</i></span>' +
-          svg('arrow') + '</button>';
-      }).join('') +
-      '<div class="bento-foot"><button class="link-btn" data-view="tools">全部工具 →</button></div></section>';
-    html += '</div>';
 
     c.innerHTML = html;
 
