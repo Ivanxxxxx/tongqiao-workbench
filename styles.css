@@ -310,6 +310,34 @@ h1,h2,h3,h4,.stat-num b,.cal-sum b,.rdate b,.why-num{
 .content{min-height:60vh}
 .foot-note{text-align:center;font-size:11px;color:var(--soft);padding:24px 0 4px}
 
+/* ===== 内置工具视图（工作台内运行，不跳外链、不悬浮遮挡）===== */
+.tool-view[hidden],.content[hidden]{display:none!important}
+body.tool-mode .wrap{max-width:none;padding:12px 18px 14px}
+body.tool-mode .crumb{margin-bottom:10px}
+body.tool-mode .foot-note{display:none}
+.tool-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.tool-back{
+  display:inline-flex;align-items:center;gap:5px;cursor:pointer;
+  border:var(--border-w) solid var(--line);background:var(--card);color:var(--txt);
+  border-radius:var(--btn-radius);padding:7px 14px;font-size:12.5px;font-weight:600;
+  transition:color .15s,border-color .15s,background .15s;
+}
+.tool-back svg{width:15px;height:15px}
+.tool-back:hover{color:var(--brand);border-color:var(--brand);background:var(--bg-soft)}
+.tool-title{font-size:13.5px;font-weight:700;color:var(--txt)}
+.tool-frames{position:relative}
+.tool-frame{
+  display:none;width:100%;border:var(--border-w) solid var(--line);
+  border-radius:var(--radius);background:var(--card);box-shadow:var(--shadow);
+  overflow:hidden;
+}
+.tool-frame.on{display:block}
+@media (max-width:760px){
+  body.tool-mode .wrap{padding:10px 10px 10px}
+  body.tool-mode .crumb{display:none}
+  .tool-back{padding:6px 12px;font-size:12px}
+}
+
 /* ===== 欢迎区（造型由 --hero-* 令牌决定，各风格差别很大） ===== */
 .hero{
   position:relative;overflow:hidden;margin-bottom:var(--sec-gap);
