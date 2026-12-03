@@ -5,14 +5,20 @@
 (function () {
   'use strict';
 
-  // ---------- 视觉风格（全网参考：Scandinavian/Mint SaaS/Digital Lavender/Minimal Dark 等）----------
+  // ---------- 视觉风格 ----------
+  // 每套风格不只是换色：圆角/阴影/边框粗细/头图造型/导航形状/标题字体/间距 全都不同
+  // sw = [页面底色, 描边色, 主色, 预览圆角] 用于风格卡缩略图
   var THEMES = [
-    { id: 'sakura',   name: '樱花粉', desc: '温柔粉调 · 默认',   brand: '#e0789f' },
-    { id: 'cream',    name: '奶油黄', desc: '温暖奶油 · 亲和',   brand: '#d9915c' },
-    { id: 'mint',     name: '薄荷绿', desc: '清爽薄荷 · 清新',   brand: '#4fa383' },
-    { id: 'blue',     name: '雾霾蓝', desc: '北欧蓝调 · 沉静',   brand: '#5b86bd' },
-    { id: 'lavender', name: '薰衣草', desc: '淡紫薄雾 · 梦幻',   brand: '#8b6fc0' },
-    { id: 'night',    name: '暗夜黑', desc: '深色模式 · 护眼',   brand: '#d98aae' }
+    { id: 'sakura',   name: '樱花粉', desc: '圆润柔和 · 大圆角泡泡',   brand: '#e0789f', sw: ['#fdf7fa', '#f3e1ea', '#e0789f', 8] },
+    { id: 'cream',    name: '奶油黄', desc: '温暖北欧 · 米色头图',     brand: '#d9915c', sw: ['#fdf9f3', '#ecdec7', '#d9915c', 6] },
+    { id: 'mint',     name: '薄荷绿', desc: '清爽 SaaS · 圆点图标',    brand: '#4fa383', sw: ['#f4faf7', '#d6eade', '#4fa383', 5] },
+    { id: 'blue',     name: '雾霾蓝', desc: '企业仪表盘 · 方正描边',   brand: '#5b86bd', sw: ['#f2f5f9', '#d3dfec', '#4a7bb5', 2] },
+    { id: 'lavender', name: '薰衣草', desc: '梦幻大气 · 超大圆角厚影', brand: '#8b6fc0', sw: ['#f9f7fd', '#e6ddf3', '#8b6fc0', 10] },
+    { id: 'sunset',   name: '落日橘', desc: '大胆渐变 · 高饱和活力',   brand: '#f4704f', sw: ['#fff8f4', '#fadccc', '#e8547e', 9] },
+    { id: 'forest',   name: '松林绿', desc: '大地色系 · 沉静自然',     brand: '#6a8f5e', sw: ['#f5f6f1', '#dfe5d5', '#3d5741', 8] },
+    { id: 'mono',     name: '墨白',   desc: '极简编辑 · 硬边框无阴影', brand: '#181818', sw: ['#ffffff', '#1f1f1f', '#181818', 0] },
+    { id: 'ink',      name: '墨韵',   desc: '新中式 · 米纸衬线宋体',   brand: '#9e3b32', sw: ['#fbf7ef', '#e5dac5', '#9e3b32', 1] },
+    { id: 'night',    name: '暗夜黑', desc: '深色护眼 · 夜间不刺眼',   brand: '#d98aae', sw: ['#1b1820', '#3f3749', '#d98aae', 7] }
   ];
 
   // ---------- 默认数据 ----------
@@ -570,15 +576,19 @@
       $('#fName').oninput = function () { cfg.siteName = this.value; save(); applyTheme(); };
       $('#fGreet').oninput = function () { cfg.greeting = this.value; save(); };
     } else if (tab === 'theme') {
-      b.innerHTML = '<div class="field"><label>视觉风格 · 点一下即时切换</label><div class="theme-cards" id="themeCards">' +
+      b.innerHTML = '<div class="field"><label>视觉风格 · 点一下整站切换（配色 / 圆角 / 阴影 / 头图 / 字体一起变）</label><div class="theme-cards" id="themeCards">' +
         THEMES.map(function (t) {
+          var r = t.sw[3];
           return '<div class="theme-card ' + (cfg.theme === t.id ? 'on' : '') + '" data-v="' + t.id + '">' +
-            '<div class="theme-swatch sw-' + t.id + '"><span></span><span></span><span></span></div>' +
+            '<div class="theme-swatch" style="background:' + t.sw[0] + ';border-color:' + t.sw[1] + '">' +
+            '<span style="background:' + t.sw[2] + ';border-radius:' + r + 'px"></span>' +
+            '<span style="background:' + t.sw[2] + ';border-radius:' + r + 'px"></span>' +
+            '<span style="background:' + t.sw[2] + ';border-radius:' + r + 'px"></span></div>' +
             '<div class="theme-meta"><b>' + t.name + '</b><i>' + t.desc + '</i></div>' +
             (cfg.theme === t.id ? '<span class="theme-check">✓</span>' : '') + '</div>';
         }).join('') + '</div></div>' +
         '<div class="field"><label>主题色（微调当前风格）</label><div class="swatch" id="brandSw">' +
-        ['#e0789f', '#d2556f', '#a78bcf', '#5b86bd', '#4fa383', '#d9915c', '#8b6fc0', '#4a5568'].map(function (c) {
+        ['#e0789f', '#d2556f', '#a78bcf', '#5b86bd', '#4fa383', '#d9915c', '#8b6fc0', '#f4704f', '#6a8f5e', '#9e3b32', '#181818'].map(function (c) {
           return '<button data-v="' + c + '" style="background:' + c + '" class="' + (cfg.brand.toLowerCase() === c ? 'on' : '') + '"></button>';
         }).join('') + '</div></div>' +
         '<div class="field"><label>卡片密度</label><div class="seg" id="densSeg">' +
