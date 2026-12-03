@@ -119,13 +119,12 @@
   function route(view) {
     stopSort();
     var tool = cfg.tools.filter(function (t) { return t.id === view; })[0];
+    if (tool) { showTool(tool); return; }   // 内置工具：工作台内部运行
+    hideTool();
     if (view === 'home') {
       renderNav('home'); setCrumb('首页'); renderHome();
     } else if (view === 'tools') {
       renderNav('tools'); setCrumb('工具'); renderTools();
-    } else if (tool) {
-      // 工具改为新标签页完整打开：工作台自带页面，同源、数据共享，非外链跳转
-      window.open(tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=4', '_blank');
     } else if (view === 'calendar') {
       renderNav(view); setCrumb('工作日历'); renderCalendar();
     } else if (view === 'contacts') {
@@ -136,7 +135,47 @@
       renderWidget(view);
     }
     $('#content').scrollTop = 0;
+    window.scrollTo(0, 0);
   }
+
+  // ---------- 内置工具视图（同源 iframe，工作台内切换，无外链、无悬浮遮挡）----------
+  function showTool(tool) {
+    document.body.classList.add('tool-mode');
+    $('#content').hidden = true;
+    var tv = $('#toolView');
+    tv.hidden = false;
+    $('#toolTitle').textContent = tool.name;
+    renderNav('tools');
+    setCrumb(tool.name);
+    var box = $('#toolFrames');
+    var f = box.querySelector('iframe[data-id="' + tool.id + '"]');
+    if (!f) {
+      f = document.createElement('iframe');
+      f.className = 'tool-frame';
+      f.setAttribute('data-id', tool.id);
+      f.setAttribute('title', tool.name);
+      f.setAttribute('allow', 'clipboard-write; fullscreen');
+      f.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=8';
+      box.appendChild(f);
+    }
+    $$('#toolFrames iframe').forEach(function (x) { x.classList.toggle('on', x === f); });
+    currentFrame = f;
+    fitToolFrame();
+    window.scrollTo(0, 0);
+  }
+  function hideTool() {
+    document.body.classList.remove('tool-mode');
+    var tv = $('#toolView');
+    if (tv) tv.hidden = true;
+    $('#content').hidden = false;
+  }
+  function fitToolFrame() {
+    if (!currentFrame || !currentFrame.classList.contains('on')) return;
+    var top = currentFrame.getBoundingClientRect().top;
+    currentFrame.style.height = Math.max(420, window.innerHeight - top - 16) + 'px';
+  }
+  window.addEventListener('resize', function () { setTimeout(fitToolFrame, 60); });
+  if ($('#toolBack')) $('#toolBack').onclick = function () { route('tools'); };
 
   // ---------- 首页数据：读取加班模块 localStorage（同源共享）----------
   var OT_USER = '徐梦华';
@@ -489,7 +528,7 @@
     var html = '<div class="hero"><div class="hero-left">' +
       '<div class="hero-avatar">工</div>' +
       '<div class="hero-text"><div class="hero-eyebrow">内置工具</div>' +
-      '<h2>工具箱</h2><p>工作台自带功能，点开在新窗口完整展示，数据都留在本机</p></div></div>' +
+      '<h2>工具箱</h2><p>工作台自带功能，点开直接在工作台里用，数据都留在本机</p></div></div>' +
       '<div class="hero-stamp">' + shown.length + ' 个工具</div></div>';
     html += '<div class="quick-tools">';
     shown.forEach(function (t, i) {
@@ -647,27 +686,7 @@
     drawList('');
   }
 
-  // 模块内打开（原生内嵌，不做外链跳转）
-  function renderModule(tool) {
-    var c = $('#content');
-    c.innerHTML = '<div class="module-frame">' +
-      '<div class="module-bar"><button class="back" id="modBack">← 返回工具</button>' +
-      '<span class="name">' + esc(tool.icon) + ' ' + esc(tool.name) + '</span>' +
-      '<span class="tip">工作台内置功能 · 数据保存在本机</span></div>' +
-      '<iframe class="module-app" id="modFrame" src="' + esc(tool.path) + '" title="' + esc(tool.name) + '"></iframe></div>';
-    $('#modBack').onclick = function () { route('tools'); };
-    var f = $('#modFrame');
-    f.style.height = Math.max(560, (window.innerHeight - 190)) + 'px';
-    f.onload = function () {
-      try {
-        var d = f.contentDocument;
-        if (d && d.body) {
-          var h = Math.max(560, d.body.scrollHeight + 40);
-          f.style.height = Math.min(h, window.innerHeight * 3) + 'px';
-        }
-      } catch (e) {}
-    };
-  }
+  // 模块内打开已由 showTool() 统一接管（工具视图常驻，切换不丢状态）
 
   // ---------- 小组件 ----------
   function renderWidget(view) {
