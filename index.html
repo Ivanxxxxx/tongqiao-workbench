@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>统侨科工作台</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <!-- 侧边栏 -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">统</div>
+      <div>
+        <h1>统侨科工作台</h1>
+        <div class="sub">个人工作入口 · 数据留在本机</div>
+      </div>
+    </div>
+    <nav class="nav" id="nav">
+      <div class="nav-label">工作区</div>
+      <div id="navModules"></div>
+      <div class="nav-label">我的</div>
+      <button class="nav-item" data-view="todo"><span class="ico">✓</span><span>待办清单</span></button>
+      <button class="nav-item" data-view="links"><span class="ico">🔗</span><span>常用网址</span></button>
+      <button class="nav-item" data-view="note"><span class="ico">✎</span><span>便签</span></button>
+    </nav>
+    <div class="sidebar-foot">工作台 v1.0<br>全部数据保存在本机浏览器<br>不联网 · 不上传</div>
+  </aside>
+
+  <!-- 主体 -->
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb" id="crumb">工作区 / <b>首页</b></div>
+      <div class="spacer"></div>
+      <button class="tb-btn" id="btnTheme">◐ 主题</button>
+      <button class="tb-btn primary" id="btnCustom">⚙ 自定义</button>
+    </header>
+    <main class="content" id="content"></main>
+  </div>
+</div>
+
+<!-- 自定义抽屉 -->
+<div class="drawer-mask" id="drawerMask" hidden>
+  <div class="drawer" id="drawer"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
