@@ -5,13 +5,23 @@
 (function () {
   'use strict';
 
+  // ---------- 视觉风格（全网参考：Scandinavian/Mint SaaS/Digital Lavender/Minimal Dark 等）----------
+  var THEMES = [
+    { id: 'sakura',   name: '樱花粉', desc: '温柔粉调 · 默认',   brand: '#e0789f' },
+    { id: 'cream',    name: '奶油黄', desc: '温暖奶油 · 亲和',   brand: '#d9915c' },
+    { id: 'mint',     name: '薄荷绿', desc: '清爽薄荷 · 清新',   brand: '#4fa383' },
+    { id: 'blue',     name: '雾霾蓝', desc: '北欧蓝调 · 沉静',   brand: '#5b86bd' },
+    { id: 'lavender', name: '薰衣草', desc: '淡紫薄雾 · 梦幻',   brand: '#8b6fc0' },
+    { id: 'night',    name: '暗夜黑', desc: '深色模式 · 护眼',   brand: '#d98aae' }
+  ];
+
   // ---------- 默认数据 ----------
   var DEFAULT_TOOLS = [
     { id: 'overtime', name: '加班统计与补贴核算', cat: '业务工具', desc: '录入加班、自动算补贴、按统侨模板导出公示表与发放表 Excel', icon: '⏱', color: '#2f6fed', type: 'module', path: 'modules/overtime/index.html', group: '常用工具', show: true, pinned: true },
     { id: 'seating', name: '宴席排座', cat: '业务工具', desc: '名单导入、四种场景一键排位、导出 PNG 与座位清单 Excel', icon: '🍽', color: '#0d9488', type: 'module', path: 'modules/seating/index.html', group: '常用工具', show: true, pinned: true }
   ];
   var DEFAULT_CFG = {
-    theme: 'light',
+    theme: 'sakura',
     brand: '#e0789f',
     density: 1,
     siteName: '统侨科工作台',
@@ -21,6 +31,7 @@
     links: [
       { name: ' to be continued（可自行添加）', url: '#' }
     ],
+    contacts: [],
     note: ''
   };
 
@@ -35,6 +46,12 @@
       Object.keys(DEFAULT_CFG).forEach(function (k) {
         if (cfg[k] === undefined) cfg[k] = JSON.parse(JSON.stringify(DEFAULT_CFG[k]));
       });
+      // 主题迁移：老版 light/dark/warm/green → 新版风格 id
+      var migrate = { light: 'sakura', dark: 'night', warm: 'cream', green: 'mint' };
+      if (migrate[cfg.theme]) cfg.theme = migrate[cfg.theme];
+      var validTheme = false;
+      THEMES.forEach(function (t) { if (t.id === cfg.theme) validTheme = true; });
+      if (!validTheme) cfg.theme = 'sakura';
       return cfg;
     } catch (e) { return JSON.parse(JSON.stringify(DEFAULT_CFG)); }
   }
@@ -101,7 +118,12 @@
     } else if (view === 'tools') {
       renderNav('tools'); setCrumb('工具'); renderTools();
     } else if (tool) {
-      renderNav('tools'); setCrumb(tool.name); renderModule(tool);
+      // 工具改为新标签页完整打开：工作台自带页面，同源、数据共享，非外链跳转
+      window.open(tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=4', '_blank');
+    } else if (view === 'calendar') {
+      renderNav(view); setCrumb('工作日历'); renderCalendar();
+    } else if (view === 'contacts') {
+      renderNav(view); setCrumb('通讯录'); renderContacts();
     } else if (view === 'todo' || view === 'links' || view === 'note') {
       renderNav(view);
       setCrumb({ todo: '待办清单', links: '常用网址', note: '便签' }[view]);
@@ -244,7 +266,7 @@
     var html = '<div class="hero"><div class="hero-left">' +
       '<div class="hero-avatar">工</div>' +
       '<div class="hero-text"><div class="hero-eyebrow">内置工具</div>' +
-      '<h2>工具箱</h2><p>工作台自带功能，点开即用，数据都留在本机</p></div></div>' +
+      '<h2>工具箱</h2><p>工作台自带功能，点开在新窗口完整展示，数据都留在本机</p></div></div>' +
       '<div class="hero-stamp">' + shown.length + ' 个工具</div></div>';
     html += '<div class="quick-tools">';
     shown.forEach(function (t, i) {
@@ -260,6 +282,165 @@
     $$('[data-view]', c).forEach(function (el) {
       el.onclick = function () { route(el.getAttribute('data-view')); };
     });
+  }
+
+  // ---------- 工作日历 ----------
+  var calYear, calMonth; // 当前显示的年月
+  function readAllOvertime() {
+    var list = [];
+    try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
+    return Array.isArray(list) ? list : [];
+  }
+  function renderCalendar() {
+    var c = $('#content');
+    var now = new Date();
+    if (calYear == null) { calYear = now.getFullYear(); calMonth = now.getMonth(); }
+    // 按日期聚合加班记录
+    var byDate = {};
+    readAllOvertime().forEach(function (e) {
+      if (!e || !e.date) return;
+      if (!byDate[e.date]) byDate[e.date] = { hours: 0, sub: 0, items: [] };
+      byDate[e.date].hours += Number(e.hours) || 0;
+      byDate[e.date].sub += entrySubsidy(e.type, e.hours);
+      byDate[e.date].items.push(e);
+    });
+    // 该月汇总
+    var prefix = calYear + '-' + String(calMonth + 1).padStart(2, '0');
+    var mHours = 0, mSub = 0, mDays = 0;
+    Object.keys(byDate).forEach(function (d) {
+      if (d.indexOf(prefix) === 0) { mHours += byDate[d].hours; mSub += byDate[d].sub; if (byDate[d].hours > 0) mDays++; }
+    });
+    var todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+
+    var html = '<div class="hero"><div class="hero-left"><div class="hero-avatar">历</div>' +
+      '<div class="hero-text"><div class="hero-eyebrow">工作日历</div><h2>' + calYear + '年' + (calMonth + 1) + '月</h2>' +
+      '<p>粉色标记＝有加班的日期，点日期看明细。周末与节假日一目了然</p></div></div>' +
+      '<div class="hero-stamp">本月 ' + mDays + ' 天加班</div></div>';
+
+    // 月度小结
+    html += '<div class="cal-summary"><div class="cal-sum"><span>本月加班时长</span><b>' + fmtNum(mHours) + ' <i>小时</i></b></div>' +
+      '<div class="cal-sum"><span>本月补贴</span><b>¥ ' + fmtNum(mSub) + '</b></div>' +
+      '<div class="cal-sum"><span>加班天数</span><b>' + mDays + ' <i>天</i></b></div></div>';
+
+    // 日历网格
+    var first = new Date(calYear, calMonth, 1).getDay();
+    var days = new Date(calYear, calMonth + 1, 0).getDate();
+    html += '<div class="cal-card"><div class="cal-nav">' +
+      '<button id="calPrev">‹ 上月</button><div class="cal-title">' + calYear + ' 年 ' + (calMonth + 1) + ' 月</div><button id="calNext">下月 ›</button>' +
+      '<button id="calToday" class="cal-today">回到本月</button></div>';
+    html += '<div class="cal-week">' + ['日', '一', '二', '三', '四', '五', '六'].map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>';
+    html += '<div class="cal-grid">';
+    for (var i = 0; i < first; i++) html += '<div class="cal-cell empty"></div>';
+    for (var d = 1; d <= days; d++) {
+      var ds = prefix + '-' + String(d).padStart(2, '0');
+      var dow = new Date(calYear, calMonth, d).getDay();
+      var cls = 'cal-cell';
+      if (dow === 0 || dow === 6) cls += ' weekend';
+      if (ds === todayStr) cls += ' today';
+      var info = byDate[ds];
+      if (info && info.hours > 0) cls += ' hasot';
+      html += '<div class="' + cls + '" data-date="' + ds + '"><span class="cal-d">' + d + '</span>' +
+        (info && info.hours > 0 ? '<span class="cal-ot">' + fmtNum(info.hours) + 'h</span>' : '') + '</div>';
+    }
+    html += '</div></div>';
+
+    // 点选日期的明细区
+    html += '<div class="cal-detail" id="calDetail"><div class="empty"><span class="empty-ico">' + svg('calendar') + '</span><span>点上面的日期，看当天加班明细</span></div></div>';
+
+    c.innerHTML = html;
+
+    $('#calPrev').onclick = function () { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderCalendar(); };
+    $('#calNext').onclick = function () { calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } renderCalendar(); };
+    $('#calToday').onclick = function () { calYear = now.getFullYear(); calMonth = now.getMonth(); renderCalendar(); };
+    $$('.cal-cell[data-date]', c).forEach(function (cell) {
+      cell.onclick = function () {
+        var ds = cell.getAttribute('data-date');
+        var info = byDate[ds];
+        var box = $('#calDetail');
+        if (!info || !info.items.length) {
+          box.innerHTML = '<div class="panel-head"><h3>' + ds + '</h3><span class="count">无加班记录</span></div><div class="empty"><span class="empty-ico">' + svg('calendar') + '</span><span>这一天没有加班记录</span></div>';
+          return;
+        }
+        var rows = info.items.map(function (e) {
+          return '<div class="recent-row"><span class="rtype type-' + esc(e.type) + '">' + (TYPE_LABEL[e.type] || '其他') + '</span>' +
+            '<div class="rdesc">' + esc(e.reason || '加班') + '　' + esc(e.start || '') + '-' + esc(e.end || '') + '</div>' +
+            '<div class="rhours"><b>' + fmtNum(e.hours) + '</b> h</div><div class="rsub">¥' + fmtNum(entrySubsidy(e.type, e.hours)) + '</div></div>';
+        }).join('');
+        box.innerHTML = '<div class="panel-head"><h3>' + ds + '</h3><span class="count">' + info.items.length + ' 条 · 合计 ' + fmtNum(info.hours) + 'h / ¥' + fmtNum(info.sub) + '</span></div><div class="recent-list">' + rows + '</div>';
+      };
+    });
+  }
+
+  // ---------- 通讯录 ----------
+  function renderContacts() {
+    var c = $('#content');
+    var list = cfg.contacts || [];
+    var html = '<div class="hero"><div class="hero-left"><div class="hero-avatar">讯</div>' +
+      '<div class="hero-text"><div class="hero-eyebrow">通讯录</div><h2>常用联系人</h2>' +
+      '<p>常联系的人记在这里，点电话可直接拨打。只存本机，不上传</p></div></div>' +
+      '<div class="hero-stamp">' + list.length + ' 位联系人</div></div>';
+
+    html += '<div class="contact-box"><div class="contact-bar">' +
+      '<input id="contactSearch" placeholder="搜索姓名 / 单位 / 电话 / 备注"><button id="contactAdd" class="btn-primary-sm">＋ 新增联系人</button></div>' +
+      '<div id="contactList"></div></div>';
+    c.innerHTML = html;
+
+    function drawList(filter) {
+      var box = $('#contactList');
+      var q = (filter || '').trim().toLowerCase();
+      var arr = list.map(function (p, i) { return { p: p, i: i }; });
+      if (q) arr = arr.filter(function (o) {
+        return [o.p.name, o.p.org, o.p.phone, o.p.note].join(' ').toLowerCase().indexOf(q) >= 0;
+      });
+      if (!arr.length) {
+        box.innerHTML = '<div class="empty"><span class="empty-ico">' + svg('box') + '</span><span>' + (q ? '没有匹配的联系人' : '还没有联系人，点右上角新增') + '</span></div>';
+        return;
+      }
+      box.innerHTML = '<div class="contact-grid">' + arr.map(function (o) {
+        var p = o.p, i = o.i;
+        var initial = (p.name || '?').slice(0, 1);
+        return '<div class="contact-card"><div class="contact-avatar">' + esc(initial) + '</div>' +
+          '<div class="contact-info"><div class="contact-name">' + esc(p.name) + (p.tag ? ' <span class="contact-tag">' + esc(p.tag) + '</span>' : '') + '</div>' +
+          (p.org ? '<div class="contact-org">' + esc(p.org) + '</div>' : '') +
+          (p.phone ? '<a class="contact-tel" href="tel:' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '') +
+          (p.note ? '<div class="contact-note">' + esc(p.note) + '</div>' : '') + '</div>' +
+          '<div class="contact-ops"><button data-edit="' + i + '" title="编辑">✎</button><button data-del="' + i + '" title="删除">✕</button></div></div>';
+      }).join('') + '</div>';
+      $$('#contactList button[data-edit]', box).forEach(function (btn) {
+        btn.onclick = function () { openContactForm(+btn.getAttribute('data-edit')); };
+      });
+      $$('#contactList button[data-del]', box).forEach(function (btn) {
+        btn.onclick = function () {
+          var i = +btn.getAttribute('data-del');
+          if (!confirm('确定删除联系人「' + cfg.contacts[i].name + '」？')) return;
+          cfg.contacts.splice(i, 1); save(); renderContacts(); toast('已删除');
+        };
+      });
+    }
+    function openContactForm(idx) {
+      var p = idx != null ? cfg.contacts[idx] : null;
+      var mask = $('#drawerMask'), d = $('#drawer');
+      mask.hidden = false;
+      d.innerHTML = '<button class="drawer-close" id="dClose">✕</button><h2>' + (p ? '编辑联系人' : '新增联系人') + '</h2><p class="dsub">信息只存这台设备</p>' +
+        '<div class="field"><label>姓名 *</label><input type="text" id="cName" value="' + esc(p ? p.name : '') + '"></div>' +
+        '<div class="field"><label>单位 / 科室</label><input type="text" id="cOrg" value="' + esc(p ? p.org : '') + '" placeholder="如：党群工作部 统侨科"></div>' +
+        '<div class="field"><label>电话</label><input type="text" id="cPhone" value="' + esc(p ? p.phone : '') + '" placeholder="手机或办公电话"></div>' +
+        '<div class="field"><label>标签</label><input type="text" id="cTag" value="' + esc(p ? p.tag : '') + '" placeholder="如：同事 / 领导 / 外联"></div>' +
+        '<div class="field"><label>备注</label><textarea id="cNote" rows="3" placeholder="其他要记的信息">' + esc(p ? p.note : '') + '</textarea></div>' +
+        '<button class="btn primary" id="cSave" style="width:100%;margin-top:8px">保存</button>';
+      $('#dClose').onclick = closeDrawer;
+      mask.onclick = function (e) { if (e.target === mask) closeDrawer(); };
+      $('#cSave').onclick = function () {
+        var name = $('#cName').value.trim();
+        if (!name) { toast('姓名要填'); return; }
+        var obj = { name: name, org: $('#cOrg').value.trim(), phone: $('#cPhone').value.trim(), tag: $('#cTag').value.trim(), note: $('#cNote').value.trim() };
+        if (p) cfg.contacts[idx] = obj; else cfg.contacts.push(obj);
+        save(); closeDrawer(); renderContacts(); toast(p ? '已更新' : '已添加');
+      };
+    }
+    $('#contactSearch').oninput = function () { drawList(this.value); };
+    $('#contactAdd').onclick = function () { openContactForm(null); };
+    drawList('');
   }
 
   // 模块内打开（原生内嵌，不做外链跳转）
@@ -389,22 +570,28 @@
       $('#fName').oninput = function () { cfg.siteName = this.value; save(); applyTheme(); };
       $('#fGreet').oninput = function () { cfg.greeting = this.value; save(); };
     } else if (tab === 'theme') {
-      b.innerHTML = '<div class="field"><label>主题风格</label><div class="seg" id="themeSeg">' +
-        ['light:明亮', 'dark:深色', 'warm:暖 paper', 'green:青绿'].map(function (x) {
-          var v = x.split(':'); return '<button data-v="' + v[0] + '" class="' + (cfg.theme === v[0] ? 'on' : '') + '">' + v[1] + '</button>';
+      b.innerHTML = '<div class="field"><label>视觉风格 · 点一下即时切换</label><div class="theme-cards" id="themeCards">' +
+        THEMES.map(function (t) {
+          return '<div class="theme-card ' + (cfg.theme === t.id ? 'on' : '') + '" data-v="' + t.id + '">' +
+            '<div class="theme-swatch sw-' + t.id + '"><span></span><span></span><span></span></div>' +
+            '<div class="theme-meta"><b>' + t.name + '</b><i>' + t.desc + '</i></div>' +
+            (cfg.theme === t.id ? '<span class="theme-check">✓</span>' : '') + '</div>';
         }).join('') + '</div></div>' +
-        '<div class="field"><label>主题色</label><div class="swatch" id="brandSw">' +
-        ['#e0789f', '#d2556f', '#a78bcf', '#c0849e', '#d98ba6', '#b07ba8'].map(function (c) {
+        '<div class="field"><label>主题色（微调当前风格）</label><div class="swatch" id="brandSw">' +
+        ['#e0789f', '#d2556f', '#a78bcf', '#5b86bd', '#4fa383', '#d9915c', '#8b6fc0', '#4a5568'].map(function (c) {
           return '<button data-v="' + c + '" style="background:' + c + '" class="' + (cfg.brand.toLowerCase() === c ? 'on' : '') + '"></button>';
         }).join('') + '</div></div>' +
         '<div class="field"><label>卡片密度</label><div class="seg" id="densSeg">' +
         [[0.85, '紧凑'], [1, '标准'], [1.15, '宽松']].map(function (x) {
           return '<button data-v="' + x[0] + '" class="' + (cfg.density == x[0] ? 'on' : '') + '">' + x[1] + '</button>';
         }).join('') + '</div></div>';
-      $('#themeSeg').onclick = function (e) {
-        var btn = e.target.closest('button'); if (!btn) return;
-        cfg.theme = btn.getAttribute('data-v'); save(); applyTheme();
-        $$('#themeSeg button').forEach(function (x) { x.classList.remove('on'); }); btn.classList.add('on');
+      $('#themeCards').onclick = function (e) {
+        var card = e.target.closest('.theme-card'); if (!card) return;
+        var id = card.getAttribute('data-v');
+        cfg.theme = id;
+        // 切换风格时同步带出该风格的默认主题色
+        THEMES.forEach(function (t) { if (t.id === id) cfg.brand = t.brand; });
+        save(); applyTheme(); renderTab('theme'); toast('已切换风格');
       };
       $('#brandSw').onclick = function (e) {
         var btn = e.target.closest('button'); if (!btn) return;
