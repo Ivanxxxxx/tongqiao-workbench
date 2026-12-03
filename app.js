@@ -139,6 +139,8 @@
   }
 
   // ---------- 内置工具视图（同源 iframe，工作台内切换，无外链、无悬浮遮挡）----------
+  // 工具自身的桌面布局有最小宽度，窄屏时不再裁掉右侧按钮，改为工具区域内部横向滚动
+  var TOOL_MIN_WIDTH = { seating: 1240 };
   function showTool(tool) {
     document.body.classList.add('tool-mode');
     $('#content').hidden = true;
@@ -156,6 +158,7 @@
       f.setAttribute('title', tool.name);
       f.setAttribute('allow', 'clipboard-write; fullscreen');
       f.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=8';
+      if (TOOL_MIN_WIDTH[tool.id]) f.style.minWidth = TOOL_MIN_WIDTH[tool.id] + 'px';
       box.appendChild(f);
     }
     $$('#toolFrames iframe').forEach(function (x) { x.classList.toggle('on', x === f); });
@@ -172,7 +175,8 @@
   function fitToolFrame() {
     if (!currentFrame || !currentFrame.classList.contains('on')) return;
     var top = currentFrame.getBoundingClientRect().top;
-    currentFrame.style.height = Math.max(420, window.innerHeight - top - 16) + 'px';
+    // 最小 700px：小屏/低分辨率下不再把工具压扁，改为让工作台页面可以向下滚动看完整内容
+    currentFrame.style.height = Math.max(700, window.innerHeight - top - 16) + 'px';
   }
   window.addEventListener('resize', function () { setTimeout(fitToolFrame, 60); });
   if ($('#toolBack')) $('#toolBack').onclick = function () { route('tools'); };
