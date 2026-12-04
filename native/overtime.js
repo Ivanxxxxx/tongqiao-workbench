@@ -65,7 +65,7 @@
       '<div class="ot-hero">' +
         '<div><div class="ot-kicker">加班统计与补贴核算</div><h2>加班记录 · ' + m.replace('-', '年') + '月</h2>' +
         '<p>固定使用人：徐梦华（统侨科）　·　数据在云端与本机自动同步</p></div>' +
-        '<div class="ot-hero-kpi"><div><b id="otKHours">0</b><i>本月小时</i></div><div><b id="otKSub">0</b><i>本月补贴（元）</i></div><div><b id="otKCount">0</b><i>本月条数</i></div></div>' +
+        '<div class="ot-hero-kpi"><div><b id="otKHours">0</b><i>本月小时</i></div><div><b id="otKSub">0</b><i>本月补贴（元）</i></div><div class="unpaid"><b id="otKUnpaid">0</b><i>未结算（元）</i></div></div>' +
       '</div>' +
 
       '<div class="ot-grid">' +
@@ -94,6 +94,7 @@
       '<section class="ot-card ot-summary">' +
         '<div class="ot-head"><h3>本月汇总</h3><span class="ot-sub">按加班类型</span></div>' +
         '<div id="summaryBox"></div>' +
+        '<div class="ot-settle" id="settleBox"></div>' +
       '</section>' +
 
       '<section class="ot-card ot-io">' +
@@ -122,25 +123,39 @@
     var list = monthEntries(), m = ($('fMonth').value || thisMonth());
     var hours = 0, sub = 0;
     list.forEach(function (e) { hours += num(e.hours); sub += subOf(e.type, e.hours); });
+    var paid = 0, unpaid = 0;
+    list.forEach(function (e) { var s = subOf(e.type, e.hours); if (e.settled) paid += s; else unpaid += s; });
     $('otKHours').textContent = fmt(hours);
     $('otKSub').textContent = fmt(sub);
-    $('otKCount').textContent = list.length;
-    $('entryTotalHint').textContent = list.length ? ('共 ' + list.length + ' 条 · 合计 ' + fmt(hours) + ' 小时 / ¥' + fmt(sub)) : '本月暂无记录，请在左侧录入或导入 Excel';
+    $('otKUnpaid').textContent = fmt(unpaid);
+    $('entryTotalHint').textContent = list.length ? ('共 ' + list.length + ' 条 · 合计 ' + fmt(hours) + ' 小时 / ¥' + fmt(sub) + ' · 已结 ¥' + fmt(paid) + ' · 未结 ¥' + fmt(unpaid)) : '本月暂无记录，请在左侧录入或导入 Excel';
 
     if (!list.length) {
       $('entryTable').innerHTML = '<div class="ot-empty">本月暂无记录</div>';
     } else {
-      var h = '<div class="ot-scroll"><table class="ot-table"><thead><tr><th>日期</th><th>类型</th><th>时长</th><th>起止</th><th>事由</th><th>操作</th></tr></thead><tbody>';
+      var h = '<div class="ot-scroll"><table class="ot-table"><thead><tr><th>日期</th><th>类型</th><th>时长</th><th>起止</th><th>事由</th><th>结算</th><th>操作</th></tr></thead><tbody>';
       list.forEach(function (e, i) {
+        var sv = subOf(e.type, e.hours);
         h += '<tr><td>' + esc(e.date) + '</td><td><span class="ot-tag ' + esc(e.type) + '">' + (TYPE_LABEL[e.type] || '其他') + '</span></td>' +
           '<td><b>' + fmt(e.hours) + '</b> h</td><td>' + esc(e.start || '') + '–' + esc(e.end || '') + '</td>' +
           '<td class="ot-reason">' + esc(e.reason || '—') + '</td>' +
+          '<td><button class="ot-settle-btn' + (e.settled ? ' done' : '') + '" data-settle="' + esc(e.id) + '" title="点击标记结算状态">' + (e.settled ? '✓ 已结' : '未结') + '<i>¥' + fmt(sv) + '</i></button></td>' +
           '<td class="ot-ops"><button data-edit="' + esc(e.id) + '">编辑</button><button class="del" data-del="' + esc(e.id) + '">删</button></td></tr>';
       });
       $('entryTable').innerHTML = h + '</tbody></table></div>';
       $$('#entryTable [data-edit]').forEach(function (b) { b.onclick = function () { startEdit(b.getAttribute('data-edit')); }; });
       $$('#entryTable [data-del]').forEach(function (b) { b.onclick = function () { delEntry(b.getAttribute('data-del')); }; });
+      $$('#entryTable [data-settle]').forEach(function (b) { b.onclick = function () { toggleSettle(b.getAttribute('data-settle')); }; });
     }
+
+    // 结算汇总条：已结 / 未结一目了然，可一键结算或撤销本月
+    var sb = '<div class="ot-settle-sum">' +
+      '<div class="slict paid"><i>已结算</i><b>¥ ' + fmt(paid) + '</b></div>' +
+      '<div class="slict unpaid"><i>未结算</i><b>¥ ' + fmt(unpaid) + '</b></div>' +
+      '<div class="slops"><button class="ot-btn sm" id="btnSettleAll">全部标记已结</button><button class="ot-btn ghost sm" id="btnUnsettleAll">撤销本月结算</button></div></div>';
+    $('settleBox').innerHTML = sb;
+    $('btnSettleAll').onclick = function () { settleAll(true); };
+    $('btnUnsettleAll').onclick = function () { settleAll(false); };
 
     var by = { weekday: { h: 0, s: 0 }, weekend: { h: 0, s: 0 }, holiday: { h: 0, s: 0 } };
     list.forEach(function (e) { var k = by[e.type] ? e.type : 'weekday'; by[k].h += num(e.hours); by[k].s += subOf(e.type, e.hours); });
@@ -176,7 +191,8 @@
     if (!(hours > 0)) { tip.textContent = '起止时间换算后需满 1 小时才算加班'; return; }
     tip.textContent = '';
     var wasEditing = !!editingId;
-    var rec = { id: editingId || uid(), name: USER.name, dept: USER.dept, date: date, type: type, hours: hours, start: start, end: end, reason: $('fReason').value.trim() };
+    var old = editingId ? entries.filter(function (x) { return x.id === editingId; })[0] : null;
+    var rec = { id: editingId || uid(), name: USER.name, dept: USER.dept, date: date, type: type, hours: hours, start: start, end: end, reason: $('fReason').value.trim(), settled: old ? !!old.settled : false };
     if (editingId) {
       var i = -1; entries.forEach(function (x, j) { if (x.id === editingId) i = j; });
       if (i >= 0) entries[i] = rec;
@@ -189,6 +205,18 @@
     if (!window.confirm('确定删除这条记录？')) return;
     entries = entries.filter(function (x) { return x.id !== id; });
     saveEntries(); refresh(); toast('已删除');
+  }
+  function toggleSettle(id) {
+    var e = entries.filter(function (x) { return x.id === id; })[0]; if (!e) return;
+    e.settled = !e.settled;
+    saveEntries(); refresh(); toast(e.settled ? '已标记为结算' : '已撤销结算');
+  }
+  function settleAll(to) {
+    var m = $('fMonth').value || thisMonth();
+    var n = 0;
+    entries.forEach(function (e) { if (monthKey(e.date) === m && !!e.settled !== to) { e.settled = to; n++; } });
+    if (!n) { toast('本月没有需要变更的记录'); return; }
+    saveEntries(); refresh(); toast((to ? '已结算本月 ' : '已撤销本月 ') + n + ' 条');
   }
   function shiftMonth(d) {
     var p = ($('fMonth').value || thisMonth()).split('-'), y = +p[0], m = +p[1] - 1 + d;
@@ -243,7 +271,7 @@
       var date = excelDate(row[3]); if (!date) continue;
       var dept = c02[1], wk = num(row[4]), we = num(row[5]), ho = num(row[6]);
       var start = fracTime(row[7]), end = fracTime(row[8]), reason = String(row[9] == null ? '' : row[9]).trim();
-      function mk(type, h) { return { id: uid(), name: name, dept: dept, date: date, type: type, hours: Math.round(h * 100) / 100, start: start, end: end, reason: reason }; }
+      function mk(type, h) { return { id: uid(), name: name, dept: dept, date: date, type: type, hours: Math.round(h * 100) / 100, start: start, end: end, reason: reason, settled: false }; }
       if (wk > 0) out.push(mk('weekday', wk)); if (we > 0) out.push(mk('weekend', we)); if (ho > 0) out.push(mk('holiday', ho));
     }
     return out;
