@@ -304,9 +304,7 @@ h1,h2,h3,h4,.stat-num b,.cal-sum b,.rdate b,.why-num{
 .tb-btn.primary:hover{color:#fff;filter:brightness(1.05)}
 
 /* ===== 主体容器 ===== */
-.wrap{max-width:1240px;margin:0 auto;padding:18px 26px 40px}
-.crumb{font-size:12px;color:var(--muted);margin-bottom:16px}
-.crumb b{color:var(--txt);font-weight:700}
+.wrap{max-width:1240px;margin:0 auto;padding:22px 26px 40px}
 .content{min-height:60vh}
 .foot-note{text-align:center;font-size:11px;color:var(--soft);padding:24px 0 4px}
 
@@ -315,7 +313,6 @@ h1,h2,h3,h4,.stat-num b,.cal-sum b,.rdate b,.why-num{
 /* 工具模式：全屏专注，隐藏工作台顶部导航、面包屑与页脚说明，只留一个返回按钮 */
 body.tool-mode .topbar{display:none}
 body.tool-mode .wrap{max-width:none;padding:14px 18px 14px}
-body.tool-mode .crumb{display:none}
 body.tool-mode .tool-title{display:none}
 body.tool-mode .tool-head{margin-bottom:8px}
 body.tool-mode .foot-note{display:none}
@@ -338,8 +335,7 @@ body.tool-mode .foot-note{display:none}
 .tool-frame.on{display:block}
 @media (max-width:760px){
   body.tool-mode .wrap{padding:10px 10px 10px}
-  body.tool-mode .crumb{display:none}
-  .tool-back{padding:6px 12px;font-size:12px}
+    .tool-back{padding:6px 12px;font-size:12px}
 }
 
 /* ===== 欢迎区（造型由 --hero-* 令牌决定，各风格差别很大） ===== */
