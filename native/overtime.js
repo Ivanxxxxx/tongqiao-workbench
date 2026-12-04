@@ -6,8 +6,27 @@
  */
 (function () {
   'use strict';
-  var G = window.XLSXGen;          // 统侨模板导出器（vendor/overtime/xlsx.js）
-  var XLSXL = window.XLSX;         // SheetJS（导入读取）
+  // Excel 大库改为按需加载：进入工具只加载本文件，点导出/导入才拉库，首屏秒开
+  var LIB = { loaded: false, loading: null };
+  function loadExcelLibs() {
+    if (LIB.loaded) return Promise.resolve();
+    if (LIB.loading) return LIB.loading;
+    function one(src) {
+      return new Promise(function (res, rej) {
+        var s = document.createElement('script');
+        s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=17';
+        s.onload = res; s.onerror = function () { rej(new Error('加载失败：' + src)); };
+        document.head.appendChild(s);
+      });
+    }
+    LIB.loading = one('vendor/overtime/template.js')
+      .then(function () { return one('vendor/overtime/exceljs.min.js'); })
+      .then(function () { return one('vendor/overtime/xlsx.full.min.js'); })
+      .then(function () { return one('vendor/overtime/xlsx.js'); })
+      .then(function () { LIB.loaded = true; })
+      .catch(function (e) { LIB.loading = null; throw e; });
+    return LIB.loading;
+  }
   var USER = { name: '徐梦华', dept: '统侨科' };
   var KEY = 'tq_entries_' + encodeURIComponent(USER.name);
   var SET_KEY = 'tq_settings_' + encodeURIComponent(USER.name);
@@ -35,12 +54,47 @@
     try { entries = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { entries = []; }
     if (!Array.isArray(entries)) entries = [];
     try { settings = JSON.parse(localStorage.getItem(SET_KEY) || '{}'); } catch (e) { settings = {}; }
-    if (!settings.month) settings.month = thisMonth();
+    // 月份默认跟随系统当前月：不再沿用持久化的旧月份（避免显示未来的 2027-01）
+    settings.month = thisMonth();
     if (!settings.unit) settings.unit = '高新区党群工作部';
     try { localStorage.setItem(LS_CURRENT, JSON.stringify(USER)); } catch (e) {}
   }
   function saveEntries() { localStorage.setItem(KEY, JSON.stringify(entries)); changed(); }
   function saveSettings() { localStorage.setItem(SET_KEY, JSON.stringify(settings)); }
+
+  // ---------- 按月结算口径 ----------
+  // 某月是否已结：该月有记录且全部记录都标记 settled
+  function monthSettled(month) {
+    var arr = entries.filter(function (e) { return monthKey(e.date) === month; });
+    return arr.length > 0 && arr.every(function (e) { return !!e.settled; });
+  }
+  // 一个月整体标记结算 / 撤销
+  function settleMonth(month, to) {
+    var n = 0;
+    entries.forEach(function (e) { if (monthKey(e.date) === month && !!e.settled !== to) { e.settled = to; n++; } });
+    if (n) saveEntries();
+    return n;
+  }
+  // 全部未结月份的补贴总额（按月口径：未结月份整月补贴计入）
+  function unpaidTotalAll() {
+    var byMonth = {}, unknownMonth = 0;
+    entries.forEach(function (e) {
+      var m = monthKey(e.date) || 'unknown';
+      var o = byMonth[m] || (byMonth[m] = { settled: true, sub: 0 });
+      o.sub += subOf(e.type, e.hours);
+      if (!e.settled) o.settled = false;
+    });
+    var sum = 0;
+    Object.keys(byMonth).forEach(function (m) { if (!byMonth[m].settled) sum += byMonth[m].sub; });
+    return sum;
+  }
+  // 供外部（首页卡片）读取的按月下钻数据
+  function monthDetail(month) {
+    var list = entries.filter(function (e) { return monthKey(e.date) === month; });
+    var hours = 0, sub = 0;
+    list.forEach(function (e) { hours += num(e.hours); sub += subOf(e.type, e.hours); });
+    return { month: month, count: list.length, hours: hours, sub: sub, settled: list.length > 0 && list.every(function (e) { return !!e.settled; }) };
+  }
 
   // 起止时间 → 有效小时（不满 1h 不计；满 1h 后整小时向上取整，支持跨天）
   function calcHours(start, end) {
@@ -123,39 +177,34 @@
     var list = monthEntries(), m = ($('fMonth').value || thisMonth());
     var hours = 0, sub = 0;
     list.forEach(function (e) { hours += num(e.hours); sub += subOf(e.type, e.hours); });
-    var paid = 0, unpaid = 0;
-    list.forEach(function (e) { var s = subOf(e.type, e.hours); if (e.settled) paid += s; else unpaid += s; });
+    var unpaidAll = unpaidTotalAll();   // 全部未结月份的补贴总额（按月口径）
     $('otKHours').textContent = fmt(hours);
     $('otKSub').textContent = fmt(sub);
-    $('otKUnpaid').textContent = fmt(unpaid);
-    $('entryTotalHint').textContent = list.length ? ('共 ' + list.length + ' 条 · 合计 ' + fmt(hours) + ' 小时 / ¥' + fmt(sub) + ' · 已结 ¥' + fmt(paid) + ' · 未结 ¥' + fmt(unpaid)) : '本月暂无记录，请在左侧录入或导入 Excel';
+    $('otKUnpaid').textContent = fmt(unpaidAll);
+    $('entryTotalHint').textContent = list.length ? ('共 ' + list.length + ' 条 · 合计 ' + fmt(hours) + ' 小时 / ¥' + fmt(sub)) : '本月暂无记录，请在左侧录入或导入 Excel';
 
     if (!list.length) {
       $('entryTable').innerHTML = '<div class="ot-empty">本月暂无记录</div>';
     } else {
-      var h = '<div class="ot-scroll"><table class="ot-table"><thead><tr><th>日期</th><th>类型</th><th>时长</th><th>起止</th><th>事由</th><th>结算</th><th>操作</th></tr></thead><tbody>';
+      var h = '<div class="ot-scroll"><table class="ot-table"><thead><tr><th>日期</th><th>类型</th><th>时长</th><th>起止</th><th>事由</th><th>操作</th></tr></thead><tbody>';
       list.forEach(function (e, i) {
-        var sv = subOf(e.type, e.hours);
         h += '<tr><td>' + esc(e.date) + '</td><td><span class="ot-tag ' + esc(e.type) + '">' + (TYPE_LABEL[e.type] || '其他') + '</span></td>' +
           '<td><b>' + fmt(e.hours) + '</b> h</td><td>' + esc(e.start || '') + '–' + esc(e.end || '') + '</td>' +
           '<td class="ot-reason">' + esc(e.reason || '—') + '</td>' +
-          '<td><button class="ot-settle-btn' + (e.settled ? ' done' : '') + '" data-settle="' + esc(e.id) + '" title="点击标记结算状态">' + (e.settled ? '✓ 已结' : '未结') + '<i>¥' + fmt(sv) + '</i></button></td>' +
           '<td class="ot-ops"><button data-edit="' + esc(e.id) + '">编辑</button><button class="del" data-del="' + esc(e.id) + '">删</button></td></tr>';
       });
       $('entryTable').innerHTML = h + '</tbody></table></div>';
       $$('#entryTable [data-edit]').forEach(function (b) { b.onclick = function () { startEdit(b.getAttribute('data-edit')); }; });
       $$('#entryTable [data-del]').forEach(function (b) { b.onclick = function () { delEntry(b.getAttribute('data-del')); }; });
-      $$('#entryTable [data-settle]').forEach(function (b) { b.onclick = function () { toggleSettle(b.getAttribute('data-settle')); }; });
     }
 
-    // 结算汇总条：已结 / 未结一目了然，可一键结算或撤销本月
-    var sb = '<div class="ot-settle-sum">' +
-      '<div class="slict paid"><i>已结算</i><b>¥ ' + fmt(paid) + '</b></div>' +
-      '<div class="slict unpaid"><i>未结算</i><b>¥ ' + fmt(unpaid) + '</b></div>' +
-      '<div class="slops"><button class="ot-btn sm" id="btnSettleAll">全部标记已结</button><button class="ot-btn ghost sm" id="btnUnsettleAll">撤销本月结算</button></div></div>';
+    // 按月结算：一个月整体已结/未结（工具只显示状态，结算操作在首页卡片完成）
+    var settled = list.length > 0 && list.every(function (e) { return !!e.settled; });
+    var sb = '<div class="ot-settle-sum month">' +
+      '<div class="slict"><i>' + esc(m) + ' 结算状态</i><b class="' + (settled ? 'ok' : 'no') + '">' + (settled ? '✓ 本月已结' : '○ 本月未结') + '</b></div>' +
+      '<div class="slict paid"><i>本月补贴</i><b>¥ ' + fmt(sub) + '</b></div></div>' +
+      '<div class="ot-settle-hint">补贴按月结算，结算操作请到首页「加班结算」卡片办理。</div>';
     $('settleBox').innerHTML = sb;
-    $('btnSettleAll').onclick = function () { settleAll(true); };
-    $('btnUnsettleAll').onclick = function () { settleAll(false); };
 
     var by = { weekday: { h: 0, s: 0 }, weekend: { h: 0, s: 0 }, holiday: { h: 0, s: 0 } };
     list.forEach(function (e) { var k = by[e.type] ? e.type : 'weekday'; by[k].h += num(e.hours); by[k].s += subOf(e.type, e.hours); });
@@ -229,19 +278,23 @@
   function exportXlsx() {
     var list = monthEntries();
     if (!list.length) { toast('本月暂无记录，无法导出'); return; }
-    if (!G || !window.TQ_TEMPLATE_B64) { alert('模板未加载，请刷新页面后重试'); return; }
     var y = +settings.month.split('-')[0], mo = +settings.month.split('-')[1], today = todayCN();
-    // 关键：fillTemplate 是 async，必须 await 后再取 buf，否则下载到的是空表格
-    status('正在生成 Excel，请稍候…');
-    G.fillTemplate({ year: y, month: mo, unit: settings.unit, pubStart: today, pubEnd: today, makeDate: today, timeStr: today }, list, b64ToBuf(window.TQ_TEMPLATE_B64))
-      .then(function (res) {
-        G.downloadXlsx(res.buf, '统侨加班_' + y + '-' + pad(mo) + '月_公示表+发放表.xlsx');
-        toast('已导出 ' + y + '年' + mo + '月表格（补贴合计 ' + res.subT + ' 元）');
-        status('');
-      }).catch(function (err) {
-        status('导出失败：' + (err && err.message ? err.message : err));
-        alert('导出失败：' + (err && err.message ? err.message : err));
-      });
+    status('正在加载 Excel 组件…');
+    loadExcelLibs().then(function () {
+      var G = window.XLSXGen;
+      if (!G || !window.TQ_TEMPLATE_B64) throw new Error('模板未加载');
+      status('正在生成 Excel，请稍候…');
+      // 关键：fillTemplate 是 async，必须 await 后再取 buf，否则下载到的是空表格
+      return G.fillTemplate({ year: y, month: mo, unit: settings.unit, pubStart: today, pubEnd: today, makeDate: today, timeStr: today }, list, b64ToBuf(window.TQ_TEMPLATE_B64))
+        .then(function (res) {
+          G.downloadXlsx(res.buf, '统侨加班_' + y + '-' + pad(mo) + '月_公示表+发放表.xlsx');
+          toast('已导出 ' + y + '年' + mo + '月表格（补贴合计 ' + res.subT + ' 元）');
+          status('');
+        });
+    }).catch(function (err) {
+      status('');
+      alert('导出失败：' + (err && err.message ? err.message : err));
+    });
   }
   function status(msg) { var s = $('otExportTip'); if (s) s.textContent = msg || ''; }
   function excelDate(v) {
@@ -277,10 +330,13 @@
     return out;
   }
   function importFile(file) {
-    if (!XLSXL) { alert('导入组件未加载，请刷新后重试'); return; }
-    var fr = new FileReader();
-    fr.onload = function (ev) {
+    status('正在加载 Excel 组件…');
+    loadExcelLibs().then(function () {
+      var fr = new FileReader();
+      fr.onload = function (ev) {
       try {
+        var XLSXL = window.XLSX;
+        if (!XLSXL) throw new Error('导入组件未加载');
         var wb = XLSXL.read(ev.target.result, { type: 'array' });
         var sn = wb.SheetNames.filter(function (n) { return String(n).indexOf('公示') >= 0; })[0] || wb.SheetNames[0];
         var rows = XLSXL.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' });
@@ -295,10 +351,12 @@
           localStorage.setItem(k, JSON.stringify(old.concat(parsed.filter(function (e) { return e.name === name; }))));
         });
         load(); refresh(); changed();
+        status('');
         toast('已导入 ' + parsed.length + ' 条记录（' + Object.keys(months).length + ' 人）');
-      } catch (err) { alert('导入失败：' + (err && err.message ? err.message : err)); }
-    };
-    fr.readAsArrayBuffer(file);
+      } catch (err) { status(''); alert('导入失败：' + (err && err.message ? err.message : err)); }
+      };
+      fr.readAsArrayBuffer(file);
+    }).catch(function (err) { status(''); alert('导入失败：' + (err && err.message ? err.message : err)); });
   }
 
   function bind() {
