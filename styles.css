@@ -353,7 +353,7 @@ body.tool-mode .foot-note{display:none}
   background:var(--hero-chip);border:1px solid var(--hero-chip-line);
   border-radius:var(--radius-s);padding:13px 22px;
 }
-.hero-kpi .kpi{min-width:84px}
+.hero-kpi .kpi{min-width:84px;text-align:center}
 .hero-kpi .kpi b{
   display:block;font-family:var(--font-h);font-weight:var(--h-weight);
   font-size:30px;line-height:1.05;letter-spacing:-.02em;
@@ -956,6 +956,24 @@ body.tool-mode .wrap{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
   .cv-mode{padding:12px 11px}
   .cv-mode i{font-size:10px}
   .bk-item{padding:12px}
+}
+/* ===== 加班补贴结算（v11）===== */
+.ot-hero-kpi>div.unpaid b{color:var(--amber,#c97c2e)}
+.ot-settle-btn{display:inline-flex;flex-direction:column;align-items:center;gap:1px;min-width:56px;padding:4px 7px;border:1px solid var(--line);border-radius:var(--radius-xs);background:var(--bg-soft,#fff);color:var(--muted);font-size:11px;cursor:pointer;transition:all .15s}
+.ot-settle-btn i{font-style:normal;font-size:10px;opacity:.8}
+.ot-settle-btn:hover{border-color:var(--brand)}
+.ot-settle-btn.done{background:var(--mint-tint,rgba(46,150,110,.12));border-color:var(--mint,#2e966e);color:var(--mint,#2e966e)}
+.ot-settle{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:12px;padding:12px 14px;background:var(--bg-soft,#faf9f7);border:var(--border-w) solid var(--line);border-radius:var(--radius-s)}
+.ot-settle .slict{display:flex;align-items:baseline;gap:6px}
+.ot-settle .slict i{font-style:normal;font-size:11px;color:var(--muted)}
+.ot-settle .slict b{font-family:var(--font-h);font-size:17px}
+.ot-settle .slict.paid b{color:var(--mint,#2e966e)}
+.ot-settle .slict.unpaid b{color:var(--amber,#c97c2e)}
+.ot-settle .slops{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+@media (max-width:560px){
+  .ot-settle{gap:10px;padding:10px 12px}
+  .ot-settle .slops{margin-left:0;width:100%}
+  .ot-settle .slops .ot-btn{flex:1;min-width:0}
 }
 /* 横屏矮视口：工具 iframe 不再强制 640px 高，改铺满可用高度 */
 @media (max-height:520px) and (orientation:landscape){
