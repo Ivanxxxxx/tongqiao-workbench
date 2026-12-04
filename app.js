@@ -132,6 +132,24 @@
     if (!cloudOn()) return Promise.resolve(false);
     return TQCloud.get('overtime').then(function (r) {
       if (!r || !Array.isArray(r.data)) return false;
+      var localRaw = otSignature();
+      var localList = []; try { localList = JSON.parse(localRaw); } catch (e) {}
+      var localHas = Array.isArray(localList) && localList.length > 0;
+      // 数据保护：云端是空数组，但本机有记录 → 绝不用空数据覆盖本机。
+      // 防止验证脚本/误操作把空数组推上云后反向清空用户真实数据。
+      if (r.data.length === 0 && localHas) {
+        setStamp('overtime', r.ts);
+        pushOvertime();
+        return false;
+      }
+      // 数据恢复：本机为空但云端有数据 → 无条件拉取（不受时间戳限制），
+      // 用于从云端恢复被误清空的数据。
+      if (r.data.length > 0 && !localHas) {
+        localStorage.setItem(OT_KEY, JSON.stringify(r.data));
+        setStamp('overtime', r.ts);
+        otLastSig = JSON.stringify(r.data);
+        return true;
+      }
       if (r.ts <= localStamp('overtime')) return false;
       localStorage.setItem(OT_KEY, JSON.stringify(r.data));
       setStamp('overtime', r.ts);
@@ -160,17 +178,25 @@
       return true;
     }).catch(function () { return false; });
   }
+  // 判断一段加班 JSON 是否"有真实记录"
+  function otHasData(raw) { try { var a = JSON.parse(raw); return Array.isArray(a) && a.length > 0; } catch (e) { return false; } }
   function watchLocal() {
     otLastSig = otSignature();
     seatLastSig = seatSignature();
     // 同源 iframe 写入 localStorage 会触发 storage 事件
     window.addEventListener('storage', function (e) {
-      if (e.key === OT_KEY && e.newValue !== otLastSig) { otLastSig = e.newValue || '[]'; pushOvertime(); }
+      if (e.key === OT_KEY && e.newValue !== otLastSig) {
+        otLastSig = e.newValue || '[]';
+        // 数据保护：变成空数组不自动上云（防止脚本/误清空反向清空云端）
+        // 用户主动清空由模块自身调用 pushOvertime() 完成
+        if (otHasData(e.newValue || '[]')) pushOvertime();
+      }
       if (e.key === SEAT_KEY && e.newValue !== seatLastSig) { seatLastSig = e.newValue || ''; pushSeating(); }
     });
     // 兜底轮询：覆盖 storage 事件某些浏览器差异
     setInterval(function () {
-      var s = otSignature(); if (s !== otLastSig) { otLastSig = s; pushOvertime(); }
+      var s = otSignature();
+      if (s !== otLastSig) { otLastSig = s; if (otHasData(s)) pushOvertime(); }
       var q = seatSignature(); if (q !== seatLastSig) { seatLastSig = q; pushSeating(); }
     }, 3000);
   }
@@ -299,14 +325,15 @@
   // 原生工具直接跑在工作台里（共用主题/云同步/提示）；宴席排座等编译产物仍用同源 iframe。
   var TOOL_MIN_WIDTH = { seating: 1240 };
   var NATIVE_SCRIPTS = {
-    overtime: ['vendor/overtime/template.js', 'vendor/overtime/exceljs.min.js', 'vendor/overtime/xlsx.full.min.js', 'vendor/overtime/xlsx.js', 'native/overtime.js'],
+    // 加班工具：只先加载模块本体（录入立即可用）；Excel 大库在导出/导入时按需加载，避免每次进入都等 1MB+
+    overtime: ['native/overtime.js'],
     pdf: ['vendor/pdf/pdf.min.js', 'vendor/pdf/jspdf.umd.min.js', 'vendor/pdf/docx.umd.js', 'vendor/pdf/mammoth.browser.min.js', 'vendor/pdf/pptxgen.bundle.js', 'vendor/pdf/html2canvas.min.js', 'native/pdf.js']
   };
   var nativeHosts = {};
   function loadScript(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=13';
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=17';
       s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
       document.head.appendChild(s);
     });
@@ -462,12 +489,21 @@
     return best;
   }
   // 头图副标题：节假日倒计时 + 本月加班次数
+  // 未结总额（按月口径）：一个月只要有一条未结，整月补贴都算未结
   function unpaidTotal() {
     var list = [];
     try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
     if (!Array.isArray(list)) return 0;
+    var byMonth = {};
+    list.forEach(function (e) {
+      if (!e) return;
+      var m = String(e.date || '').slice(0, 7) || 'unknown';
+      var o = byMonth[m] || (byMonth[m] = { settled: true, sub: 0 });
+      o.sub += entrySubsidy(e.type, Number(e.hours) || 0);
+      if (!e.settled) o.settled = false;
+    });
     var sum = 0;
-    list.forEach(function (e) { if (e && !e.settled) sum += entrySubsidy(e.type, Number(e.hours) || 0); });
+    Object.keys(byMonth).forEach(function (m) { if (!byMonth[m].settled) sum += byMonth[m].sub; });
     return sum;
   }
   function heroSubText(ot, nh) {
@@ -584,6 +620,62 @@
     s.recent = mine.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }).slice(0, 5);
     return s;
   }
+
+  // ---------- 首页加班结算卡（按月）----------
+  var otCardMonth = null;
+  function thisMonthKey() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+  function monthSettleStats(month) {
+    var list = [];
+    try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
+    if (!Array.isArray(list)) list = [];
+    var mine = list.filter(function (e) { return e && String(e.date || '').slice(0, 7) === month; });
+    var hours = 0, sub = 0;
+    mine.forEach(function (e) { var h = Number(e.hours) || 0; hours += h; sub += entrySubsidy(e.type, h); });
+    var settled = mine.length > 0 && mine.every(function (e) { return !!e.settled; });
+    return { count: mine.length, hours: hours, sub: sub, settled: settled };
+  }
+  function renderOtCardStats() {
+    var inp = $('#otCardMonth'); if (!inp) return;
+    var m = otCardMonth || inp.value || thisMonthKey();
+    var s = monthSettleStats(m);
+    var box = $('#otCardStats');
+    if (box) box.innerHTML =
+      '<div class="otcs"><b>' + s.count + '</b><i>加班次数</i></div>' +
+      '<div class="otcs"><b>' + fmtNum(s.hours) + '</b><i>加班小时</i></div>' +
+      '<div class="otcs"><b>¥' + fmtNum(s.sub) + '</b><i>当月补贴</i></div>' +
+      '<div class="otcs ' + (s.settled ? 'ok' : 'no') + '"><b>' + (s.settled ? '已结' : '未结') + '</b><i>结算状态</i></div>';
+    var btn = $('#otCardSettle');
+    if (btn) {
+      btn.textContent = s.count ? (s.settled ? '撤销本月结算' : '标记本月已结') : '本月无记录';
+      btn.disabled = !s.count;
+      btn.className = 'otcard-btn ' + (s.settled ? 'ghost' : 'primary');
+    }
+    var st = $('#otCardStatus'); if (st) st.textContent = s.count ? (s.settled ? '✓ 已结' : '○ 未结') : '暂无记录';
+  }
+  function otCardShift(delta) {
+    var base = otCardMonth || thisMonthKey();
+    var p = base.split('-'), y = +p[0], mo = +p[1] - 1 + delta;
+    if (mo < 0) { mo = 11; y--; } if (mo > 11) { mo = 0; y++; }
+    otCardMonth = y + '-' + String(mo + 1).padStart(2, '0');
+    var inp = $('#otCardMonth'); if (inp) inp.value = otCardMonth;
+    renderOtCardStats();
+  }
+  function otCardSettleToggle() {
+    var m = otCardMonth || thisMonthKey();
+    var s = monthSettleStats(m);
+    if (!s.count) { toast('本月暂无记录'); return; }
+    var to = !s.settled;
+    var list = [];
+    try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
+    list.forEach(function (e) { if (e && String(e.date || '').slice(0, 7) === m) e.settled = to; });
+    localStorage.setItem(OT_KEY, JSON.stringify(list));
+    pushOvertime();
+    reloadNative('overtime');
+    renderOtCardStats();
+    // 同步刷新头图副标题里的未结提示，不整页重建以免月份跳回本月
+    var sub = $('#heroSub'); if (sub) sub.textContent = heroSubText(readOvertime(), nextHoliday());
+    toast(to ? '已标记 ' + m + ' 为已结' : '已撤销 ' + m + ' 结算');
+  }
   function svg(name) {
     var P = {
       clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
@@ -640,6 +732,27 @@
       '<div class="kpi"><b id="statSubsidyNum">' + fmtNum(ot.subsidy) + '</b><i>本月补贴 · 元</i></div>' +
       '</div></div>';
 
+    // ===== 加班结算卡（按月切换，整月结算）=====
+    if (!otCardMonth) otCardMonth = thisMonthKey();
+    var otc = monthSettleStats(otCardMonth);
+    html += '<section class="bento-card otsettle-card">' +
+      '<div class="bento-head"><h3>加班结算</h3><span class="count" id="otCardStatus">' + (otc.count ? (otc.settled ? '✓ 已结' : '○ 未结') : '暂无记录') + '</span>' +
+      '<span class="spacer"></span><button class="link-btn" data-view="overtime">去录入 →</button></div>' +
+      '<div class="otsettle-top">' +
+        '<div class="otsettle-nav"><button id="otCardPrev" title="上个月">‹</button>' +
+        '<input id="otCardMonth" type="month" value="' + esc(otCardMonth) + '">' +
+        '<button id="otCardNext" title="下个月">›</button><button id="otCardToday" class="cal-today">本月</button></div>' +
+        '<button class="otcard-btn ' + (otc.settled ? 'ghost' : 'primary') + '" id="otCardSettle"' + (otc.count ? '' : ' disabled') + '>' +
+        (otc.count ? (otc.settled ? '撤销本月结算' : '标记本月已结') : '本月无记录') + '</button></div>' +
+      '<div class="otsettle-stats" id="otCardStats">' +
+        '<div class="otcs"><b>' + otc.count + '</b><i>加班次数</i></div>' +
+        '<div class="otcs"><b>' + fmtNum(otc.hours) + '</b><i>加班小时</i></div>' +
+        '<div class="otcs"><b>¥' + fmtNum(otc.sub) + '</b><i>当月补贴</i></div>' +
+        '<div class="otcs ' + (otc.settled ? 'ok' : 'no') + '"><b>' + (otc.settled ? '已结' : '未结') + '</b><i>结算状态</i></div>' +
+      '</div>' +
+      '<div class="otsettle-hint">结算按月进行：标记已结后，该月整月补贴计入已结；未结月份自动汇总到头图「未结算」金额。</div>' +
+      '</section>';
+
     // ===== 第一行：日历（主视图，最大）+ 便签（竖长窄卡）=====
     if (hYear == null) { hYear = d.getFullYear(); hMonth = d.getMonth(); }
     var byDate = groupByDate();
@@ -668,6 +781,14 @@
       '<div class="inline-add"><input id="homeTodoInput" placeholder="加一条待办，回车即存"><button id="homeTodoAdd">添加</button></div></section>';
 
     c.innerHTML = html;
+
+    // ---- 加班结算卡交互 ----
+    var ocPrev = $('#otCardPrev'), ocNext = $('#otCardNext'), ocToday = $('#otCardToday'), ocMonth = $('#otCardMonth'), ocBtn = $('#otCardSettle');
+    if (ocPrev) ocPrev.onclick = function () { otCardShift(-1); };
+    if (ocNext) ocNext.onclick = function () { otCardShift(1); };
+    if (ocToday) ocToday.onclick = function () { otCardMonth = thisMonthKey(); if (ocMonth) ocMonth.value = otCardMonth; renderOtCardStats(); };
+    if (ocMonth) ocMonth.onchange = function () { otCardMonth = this.value || thisMonthKey(); renderOtCardStats(); };
+    if (ocBtn) ocBtn.onclick = otCardSettleToggle;
 
     // 事件绑定：所有带 data-view 的元素统一路由
     $$('[data-view]', c).forEach(function (el) {
