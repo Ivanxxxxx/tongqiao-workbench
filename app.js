@@ -220,6 +220,28 @@
     document.documentElement.style.setProperty('--density', cfg.density);
     document.title = cfg.siteName || '工作台';
     var logo = document.querySelector('.brand h1'); if (logo) logo.textContent = cfg.siteName || '工作台';
+    pushThemeToTools();
+  }
+  // 把工作台当前主题的关键颜色推给工具 iframe，让内嵌工具跟随换肤（视觉融合）
+  function themeTokens() {
+    var cs = getComputedStyle(document.documentElement);
+    function v(name, fb) { var x = cs.getPropertyValue(name); return x && x.trim() ? x.trim() : fb; }
+    return {
+      brand: cfg.brand, brandD: shade(cfg.brand, -22),
+      bg: v('--bg', '#fdf7fa'), bgSoft: v('--bg-soft', '#fbeef3'),
+      card: v('--card', '#ffffff'), txt: v('--txt', '#4a3540'),
+      muted: v('--muted', '#9b8290'), line: v('--line', '#f3e1ea'),
+      lineStrong: v('--line-2', '#f8edf2'), radius: v('--radius', '18px'),
+      radiusS: v('--radius-s', '13px'), theme: cfg.theme
+    };
+  }
+  function pushThemeToTools() {
+    try {
+      var msg = { type: 'tq:theme', tokens: themeTokens() };
+      $$('#toolFrames iframe').forEach(function (f) {
+        try { if (f.contentWindow) f.contentWindow.postMessage(msg, '*'); } catch (e) {}
+      });
+    } catch (e) {}
   }
   function shade(hex, amt) {
     var h = hex.replace('#', '');
@@ -342,7 +364,8 @@
         target.setAttribute('data-id', tool.id);
         target.setAttribute('title', tool.name);
         target.setAttribute('allow', 'clipboard-write; fullscreen');
-        target.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=9';
+        target.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=11';
+        target.addEventListener('load', function () { setTimeout(pushThemeToTools, 120); });
         if (TOOL_MIN_WIDTH[tool.id]) target.style.minWidth = TOOL_MIN_WIDTH[tool.id] + 'px';
         box.appendChild(target);
       }
@@ -439,6 +462,14 @@
     return best;
   }
   // 头图副标题：节假日倒计时 + 本月加班次数
+  function unpaidTotal() {
+    var list = [];
+    try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
+    if (!Array.isArray(list)) return 0;
+    var sum = 0;
+    list.forEach(function (e) { if (e && !e.settled) sum += entrySubsidy(e.type, Number(e.hours) || 0); });
+    return sum;
+  }
   function heroSubText(ot, nh) {
     var parts = [];
     if (nh) {
@@ -447,6 +478,8 @@
       else parts.push(nh.name + '假期第 ' + (1 - nh.days) + ' 天');
     }
     parts.push(ot.count ? '本月加班 ' + ot.count + ' 次' : '本月还没有加班记录');
+    var up = unpaidTotal();
+    if (up > 0) parts.push('未结补贴 ¥' + fmtNum(up));
     return parts.join('　·　');
   }
   function dayInfo(ds) { return holidayMap()[ds] || null; }
@@ -1084,6 +1117,11 @@
       }
     }
   }
+
+  // 工具 iframe 请求当前主题时，回推一份（主题桥接的握手）
+  window.addEventListener('message', function (e) {
+    if (e && e.data && e.data.type === 'tq:theme:ask') pushThemeToTools();
+  });
 
   // ---------- 启动 ----------
   applyTheme();
