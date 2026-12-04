@@ -737,6 +737,8 @@ input:focus,textarea:focus{outline:none;border-color:var(--brand)}
   .brand .sub{display:none}
   .tb-btn span{display:none}
   .tb-btn{padding:8px 10px}
+  /* 平板/手机宽度下工具 iframe 不再强制最小宽度，否则整页会被撑出横向滚动 */
+  .tool-frame{min-width:0!important}
 }
 @media(max-width:760px){
   .cal-summary{grid-template-columns:1fr}
