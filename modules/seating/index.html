@@ -33,6 +33,155 @@
     </script>
     <link rel="stylesheet" crossorigin href="./assets/index-DzGZTwiA.css">
     <style id="tq-theme-bridge"></style>
+    <style id="tq-touch-css">
+      /* ===== 触屏 / 窄屏适配（工作台注入，不改 React 产物） =====
+         原应用是纯桌面布局：名单面板写死 268px、顶栏内容总宽约 1000px，
+         在平板（800pt）和手机（390pt）上要么按钮被裁、要么画布只剩一百多像素。
+         这里只做“外层重排”，画布内部逻辑一行不动。 */
+      html,
+      body {
+        overscroll-behavior: none;
+      }
+      [aria-roledescription='draggable'] {
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html.tq-dragging [aria-roledescription='draggable'] {
+        cursor: grabbing;
+      }
+      /* 顶栏第一行：窄屏改横向滚动，避免「保存/导出」被裁掉 */
+      @media (max-width: 1160px) {
+        .app-shell > header > div:first-child {
+          overflow-x: auto;
+          overflow-y: hidden;
+          scrollbar-width: none;
+          -webkit-overflow-scrolling: touch;
+        }
+        .app-shell > header > div:first-child::-webkit-scrollbar {
+          display: none;
+        }
+        .app-shell > header > div:first-child > * {
+          flex: 0 0 auto;
+        }
+      }
+      /* 平板：名单面板收窄，把宽度让给画布 */
+      @media (max-width: 900px) {
+        .app-shell > div.flex.min-h-0.flex-1 > aside {
+          width: 226px;
+          flex: 0 0 226px;
+        }
+      }
+      /* 手机竖屏：名单面板改为底部抽屉，画布独占整宽 */
+      @media (max-width: 640px) and (orientation: portrait) {
+        .app-shell > div.flex.min-h-0.flex-1 > aside {
+          position: fixed;
+          left: 0;
+          right: 0;
+          top: auto;
+          bottom: 0;
+          width: auto;
+          height: 44vh;
+          max-height: 72vh;
+          z-index: 45;
+          border-right: 0;
+          border-top: 1px solid var(--line-strong, #d6d3d1);
+          border-radius: 16px 16px 0 0;
+          box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.16);
+          transform: translateY(100%);
+          transition: transform 0.24s ease;
+          padding-bottom: calc(6px + env(safe-area-inset-bottom));
+        }
+        .app-shell > div.flex.min-h-0.flex-1 > aside::before {
+          content: '';
+          display: block;
+          flex: 0 0 auto;
+          width: 42px;
+          height: 4px;
+          margin: 7px auto 1px;
+          border-radius: 2px;
+          background: var(--line-strong, #d6d3d1);
+        }
+        html.tq-sheet-open .app-shell > div.flex.min-h-0.flex-1 > aside {
+          transform: translateY(0);
+        }
+        html.tq-sheet-open .tq-sheet-btn {
+          /* 抽屉打开时按钮挪到抽屉上沿，别压住抽屉底部的“清空名单” */
+          bottom: calc(44vh + 10px);
+          background: var(--accent, #b04a3a);
+          border-color: var(--accent, #b04a3a);
+          color: #fff;
+        }
+      }
+      .tq-sheet-btn {
+        display: none;
+        position: fixed;
+        left: 12px;
+        bottom: calc(12px + env(safe-area-inset-bottom));
+        z-index: 46;
+        align-items: center;
+        gap: 6px;
+        height: 40px;
+        padding: 0 15px;
+        border: 1px solid var(--line-strong, #d6d3d1);
+        border-radius: 999px;
+        background: var(--surface, #fff);
+        color: var(--ink, #1c1917);
+        font-size: 12.5px;
+        font-weight: 600;
+        font-family: inherit;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+        cursor: pointer;
+        transition: bottom 0.24s ease, background 0.15s, border-color 0.15s, color 0.15s;
+      }
+      .tq-sheet-btn b {
+        font-weight: 700;
+      }
+      /* 只在手机竖屏露出来（写在基础规则之后，否则会被 display:none 覆盖） */
+      @media (max-width: 640px) and (orientation: portrait) {
+        .tq-sheet-btn {
+          display: inline-flex;
+        }
+      }
+      /* 触屏拖拽：跟随手指的幽灵牌 / 落点高亮 / 结果提示 */
+      .tq-ghost {
+        position: fixed !important;
+        left: 0;
+        top: 0;
+        z-index: 9999;
+        margin: 0 !important;
+        pointer-events: none !important;
+        transform: translate(-50%, -50%) rotate(-1.2deg) scale(1.03);
+        opacity: 0.97;
+        box-shadow: 0 14px 30px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.14);
+      }
+      .tq-drop-on {
+        outline: 2px solid var(--accent, #b04a3a) !important;
+        outline-offset: 3px;
+        border-radius: 8px;
+      }
+      .tq-toast {
+        position: fixed;
+        left: 50%;
+        bottom: calc(20px + env(safe-area-inset-bottom));
+        z-index: 9999;
+        transform: translateX(-50%);
+        padding: 9px 16px;
+        border-radius: 999px;
+        background: rgba(28, 25, 23, 0.92);
+        color: #fff;
+        font-size: 12.5px;
+        font-weight: 500;
+        line-height: 1.2;
+        pointer-events: none;
+        transition: opacity 0.3s, transform 0.3s;
+      }
+      .tq-toast.out {
+        opacity: 0;
+        transform: translateX(-50%) translateY(8px);
+      }
+    </style>
     <script>
       /* 工作台主题桥接：接收父页推送的主题令牌，把本工具 Tailwind 编译死的配色类动态覆盖，
          使宴席排座跟随工作台 10 套风格换肤。React 逻辑一行不改，功能零损失。 */
@@ -103,6 +252,293 @@
       })();
     </script>
     <script type="module" crossorigin src="./assets/index-CswYYwQg.js"></script>
+    <script>
+      /* ===== 触屏拖拽（平板 / 手机）=====
+         原应用走 dnd-kit 的 PointerSensor，只判位移 5px。触屏上手指一动，浏览器先把手势
+         接管成“滚动页面”，紧接着给指针发 pointercancel，拖拽当场作废 —— 所以华为平板、
+         iPhone 上名牌根本拖不进座位（鼠标端一直正常，因为鼠标不会触发滚动接管）。
+         这里在触屏上整套接管手势：长按 140ms 拿起 → 自绘幽灵跟手 → 松手算出座位，
+         再调用应用自己的 onDragEnd（落座、换位、移回候场区全部交给它原本的逻辑）。
+         鼠标端完全不受影响，仍是原拖拽。 */
+      (function () {
+        var HOLD = 140;   // 触屏长按判定（ms）
+        var SLOP = 8;     // 触屏上超过这个位移就算滑动列表，不抢手势
+        var html = document.documentElement;
+
+        var timer = 0, blockClickAt = 0;
+        var src = null, armed = false, sx = 0, sy = 0, ghost = null, hit = null, ctxFiber = null;
+
+        /* ---------- 读 React 树：取人员/座位 id，拿应用的 onDragEnd ---------- */
+        function fiberOf(el) {
+          if (!el || !el.nodeType) return null;
+          var k = Object.keys(el).filter(function (n) { return n.indexOf('__reactFiber$') === 0; })[0];
+          return k ? el[k] : null;
+        }
+        function findFiber(el, test) {
+          var f = fiberOf(el);
+          while (f) { try { if (test(f)) return f; } catch (e) {} f = f.return; }
+          return null;
+        }
+        function dndContext(el) {
+          return findFiber(el, function (f) {
+            var p = f.memoizedProps;
+            return p && p.sensors && typeof p.onDragEnd === 'function';
+          });
+        }
+        function personOf(el) {
+          var f = findFiber(el, function (f) { return f.memoizedProps && f.memoizedProps.person && f.memoizedProps.person.id; });
+          return f ? f.memoizedProps.person : null;
+        }
+        function seatOf(el) {
+          var f = findFiber(el, function (f) {
+            var p = f.memoizedProps; return p && p.seat && p.table && p.seat.id && p.table.id;
+          });
+          return f ? { tableId: f.memoizedProps.table.id, seatId: f.memoizedProps.seat.id } : null;
+        }
+        function project() {
+          try { return JSON.parse(localStorage.getItem('banquet-seating-project-v1')) || null; } catch (e) { return null; }
+        }
+        function seatOfPerson(pid) {
+          var pr = project(); if (!pr || !pr.plans) return null;
+          var plan = pr.plans.filter(function (p) { return p.id === pr.activePlanId; })[0] || pr.plans[0];
+          if (!plan || !plan.tables) return null;
+          for (var i = 0; i < plan.tables.length; i++) {
+            var t = plan.tables[i];
+            for (var j = 0; j < t.seats.length; j++) if (t.seats[j].personId === pid) return { tableId: t.id, seatId: t.seats[j].id };
+          }
+          return null;
+        }
+        function personName(pid) {
+          var pr = project(); if (!pr || !pr.people) return '';
+          var p = pr.people.filter(function (x) { return x.id === pid; })[0];
+          return p ? p.name : '';
+        }
+
+        /* ---------- 幽灵、命中高亮、提示 ---------- */
+        function makeGhost(el, x, y) {
+          var r = el.getBoundingClientRect();
+          var g = el.cloneNode(true);
+          g.className = el.className + ' tq-ghost';
+          g.style.width = Math.round(r.width) + 'px';
+          g.style.minWidth = Math.round(r.width) + 'px';
+          document.body.appendChild(g);
+          return g;
+        }
+        function moveGhost(x, y) {
+          if (!ghost) return;
+          ghost.style.left = x + 'px';
+          ghost.style.top = (y - 20) + 'px';
+        }
+        function poolZone() {
+          var list = document.querySelectorAll('[data-canvas] div');
+          for (var i = 0; i < list.length; i++) {
+            var t = (list[i].textContent || '').trim();
+            if (t === '拖到此处移回候场区') return list[i];
+          }
+          return null;
+        }
+        function hitTest(x, y) {
+          // 座位优先，并且放大命中范围：手机手指粗、缩小时座位牌只有三四十像素，按点算准会落空
+          var seats = document.querySelectorAll('[data-canvas] [data-seat-badge]');
+          var best = null, bestD = 1e9;
+          for (var i = 0; i < seats.length; i++) {
+            var q = seats[i].getBoundingClientRect();
+            if (q.width < 2 || q.height < 2) continue;
+            var dx = Math.max(q.left - x, 0, x - q.right);
+            var dy = Math.max(q.top - y, 0, y - q.bottom);
+            var d = Math.sqrt(dx * dx + dy * dy);
+            if (d <= 30 && d < bestD) { bestD = d; best = seats[i]; }
+          }
+          if (best) {
+            var s = seatOf(best);
+            if (s) return { kind: 'seat', el: best, tableId: s.tableId, seatId: s.seatId };
+          }
+          var el = document.elementFromPoint(x, y);
+          if (el.closest && el.closest('aside')) return { kind: 'pool', el: el.closest('aside') };
+          var z = poolZone();
+          if (z) {
+            var r = z.getBoundingClientRect();
+            if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return { kind: 'pool', el: z };
+          }
+          return null;
+        }
+        function setHit(h) {
+          if (hit && hit.el && hit.el.classList) hit.el.classList.remove('tq-drop-on');
+          hit = h;
+          if (hit && hit.el && hit.el.classList) hit.el.classList.add('tq-drop-on');
+        }
+        function toast(msg) {
+          var t = document.createElement('div');
+          t.className = 'tq-toast';
+          t.textContent = msg;
+          document.body.appendChild(t);
+          setTimeout(function () { t.classList.add('out'); }, 1300);
+          setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 1750);
+        }
+
+        /* ---------- 起拖 / 松手 ---------- */
+        function lift(x, y) {
+          if (!src) return;
+          armed = true;
+          html.classList.add('tq-dragging');
+          ghost = makeGhost(src.el, x, y);
+          moveGhost(x, y);
+          src.el.style.opacity = '.35';
+          try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+          setHit(hitTest(x, y));
+        }
+        function cleanup() {
+          if (timer) { clearTimeout(timer); timer = 0; }
+          if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+          ghost = null;
+          if (hit && hit.el && hit.el.classList) hit.el.classList.remove('tq-drop-on');
+          hit = null;
+          if (src && src.el) src.el.style.opacity = '';
+          src = null;
+          armed = false;
+          html.classList.remove('tq-dragging');
+        }
+        function commit() {
+          if (!src || !ctxFiber) return false;
+          var cur = { type: src.type, personId: src.personId };
+          if (src.type === 'seated' && src.tableId && src.seatId) { cur.tableId = src.tableId; cur.seatId = src.seatId; }
+          var ev = { active: { id: 'person:' + src.personId, data: { current: cur } }, over: null };
+          if (hit && hit.kind === 'seat') {
+            if (hit.tableId === src.tableId && hit.seatId === src.seatId) return false;   // 原地放下，不算操作
+            ev.over = { id: 'seat:' + hit.tableId + ':' + hit.seatId, data: { current: { tableId: hit.tableId, seatId: hit.seatId } } };
+          } else if (hit && hit.kind === 'pool') {
+            if (src.type !== 'seated') return false;                                     // 候场区的人拖回候场区，忽略
+            ev.over = { id: 'pool', data: { current: { type: 'pool' } } };
+          } else return false;
+          try { ctxFiber.memoizedProps.onDragEnd(ev); return true; } catch (e) { return false; }
+        }
+
+        /* ---------- 事件 ----------
+           鼠标和触屏都走这套自绘拖拽：
+           · 鼠标：按下即视为拖拽（位移 3px 起），和原来手感一致；
+           · 触屏：长按 140ms 才起拖，滑一下则当滚动列表，互不打架；
+           · 命中座位后调应用自己的 onDragEnd，落座/换位/移回候场区规则一条不改。 */
+        var CLICK_GUARD = 400;
+
+        document.addEventListener('pointerdown', function (e) {
+          if (e.button && e.button !== 0) return;                       // 只认左键 / 单指
+          var el = e.target && e.target.closest ? e.target.closest('[aria-roledescription="draggable"]') : null;
+          if (!el) {                                                    // 画布空白、桌椅：交还原逻辑（平移 / 拖桌椅）
+            if (e.pointerType !== 'mouse' && e.target && e.target.closest && e.target.closest('[data-canvas]')) armed = true;
+            return;
+          }
+          var p = personOf(el);
+          if (!p || !p.id) return;                                      // 空座位占位牌，不拖
+          var cf = dndContext(el);
+          if (!cf) return;                                              // 拿不到应用上下文就完全交还原逻辑
+          e.stopPropagation();                                          // 阻止 dnd-kit 再起一份拖拽，避免双幽灵
+          ctxFiber = cf;
+          var s = seatOf(el);
+          src = { el: el, personId: p.id, type: s ? 'seated' : 'pool', tableId: s ? s.tableId : null, seatId: s ? s.seatId : null, mouse: e.pointerType === 'mouse' };
+          if (!s) { var cur = seatOfPerson(p.id); if (cur) { src.type = 'seated'; src.tableId = cur.tableId; src.seatId = cur.seatId; } }
+          sx = e.clientX; sy = e.clientY; armed = false;
+          if (src.mouse) return;                                        // 鼠标：等第一次移动再起拖
+          timer = setTimeout(function () { timer = 0; lift(sx, sy); }, HOLD);
+        }, true);
+
+        document.addEventListener('pointermove', function (e) {
+          if (!src) return;
+          if (!armed) {
+            var dx = e.clientX - sx, dy = e.clientY - sy;
+            if (src.mouse) {
+              if (Math.abs(dx) > 3 || Math.abs(dy) > 3) lift(e.clientX, e.clientY);   // 鼠标按下即拖
+            } else if (timer && (Math.abs(dx) > SLOP || Math.abs(dy) > SLOP)) {
+              cleanup();                                                 // 触屏滑一下就放行，当滚动列表
+            }
+            return;
+          }
+          moveGhost(e.clientX, e.clientY);
+          setHit(hitTest(e.clientX, e.clientY));
+        }, true);
+
+        function finish(e) {
+          if (!src && !armed) return;
+          if (armed && src) {
+            var ok = commit();
+            blockClickAt = Date.now();
+            if (ok) toast(hit && hit.kind === 'pool' ? '已移回候场区' : (personName(src && src.personId) || '') + ' 已安排就座');
+            else if (!hit) toast('放到座位上才能安排');
+          }
+          cleanup();
+        }
+        document.addEventListener('pointerup', finish, true);
+        document.addEventListener('pointercancel', finish, true);
+        window.addEventListener('blur', function () { if (armed) cleanup(); });
+
+        // 触屏上还要挡掉浏览器自己的滚动/回弹（指针事件管不到这一步）
+        document.addEventListener('touchmove', function (e) {
+          if (armed && e.cancelable) e.preventDefault();
+        }, { capture: true, passive: false });
+
+        document.addEventListener('click', function (e) {
+          if (blockClickAt && Date.now() - blockClickAt < CLICK_GUARD) {
+            blockClickAt = 0;
+            e.stopPropagation();
+            e.preventDefault();
+          }
+        }, true);
+
+        // 安卓 / 鸿蒙长按会弹系统菜单，这里挡掉；桌面右键（button=2）照旧放行，右键设主位不受影响
+        document.addEventListener('contextmenu', function (e) {
+          if (e.button === 2) return;
+          var t = e.target;
+          if (t && t.closest && (t.closest('[data-canvas]') || t.closest('[aria-roledescription="draggable"]'))) e.preventDefault();
+        }, true);
+      })();
+
+      /* ===== 手机竖屏：名单抽屉开关 + 首屏自动“适应” ===== */
+      (function () {
+        function syncLabel() {
+          var btn = document.querySelector('.tq-sheet-btn');
+          if (!btn) return;
+          var aside = document.querySelector('.app-shell aside');
+          var n = 0;
+          if (aside) {
+            var m = (aside.textContent || '').match(/未就座\s*(\d+)/);
+            if (m) n = parseInt(m[1], 10) || 0;
+          }
+          var open = document.documentElement.classList.contains('tq-sheet-open');
+          btn.innerHTML = open ? '收起名单' : '名单 <b>' + n + '</b> 未排';
+        }
+        function mountSheetBtn() {
+          if (document.querySelector('.tq-sheet-btn')) return;
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'tq-sheet-btn';
+          btn.innerHTML = '名单 <b>0</b> 未排';
+          btn.addEventListener('click', function () {
+            document.documentElement.classList.toggle('tq-sheet-open');
+            syncLabel();
+          });
+          document.body.appendChild(btn);
+          syncLabel();
+          var aside = document.querySelector('.app-shell aside');
+          if (aside && window.MutationObserver) {
+            var t = 0;
+            new MutationObserver(function () { clearTimeout(t); t = setTimeout(syncLabel, 250); })
+              .observe(aside, { childList: true, subtree: true, characterData: true });
+          }
+        }
+        function boot() {
+          if (window.innerWidth <= 640) mountSheetBtn();
+          window.addEventListener('resize', function () {
+            if (window.innerWidth <= 640) mountSheetBtn();
+            else {
+              var b = document.querySelector('.tq-sheet-btn');
+              if (b) b.remove();
+              document.documentElement.classList.remove('tq-sheet-open');
+            }
+          });
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+        else boot();
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
