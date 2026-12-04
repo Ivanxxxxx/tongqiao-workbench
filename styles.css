@@ -888,11 +888,22 @@ body.tool-mode .wrap{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 @media (max-width:560px){
   html,body{-webkit-text-size-adjust:100%}
   .wrap{padding:calc(14px + env(safe-area-inset-top)) 12px calc(26px + env(safe-area-inset-bottom))}
-  .topbar{padding:calc(10px + env(safe-area-inset-top)) 12px 8px;gap:8px}
-  .brand h1{font-size:16px}
-  .nav-item{min-height:44px;padding:9px 12px;font-size:12.5px}
-  .nav-item svg{width:17px;height:17px}
-  .tb-btn{min-width:44px;min-height:44px;padding:9px 11px}
+  /* 顶部：品牌已移除，只有一行轻薄导航 + 右侧两个图标按钮 */
+  .topbar{padding:calc(6px + env(safe-area-inset-top)) 10px 6px;gap:6px;min-height:0;flex-wrap:nowrap}
+  .nav{flex:1 1 auto;width:auto;order:0}
+  .nav-scroll{width:100%;justify-content:space-between;gap:1px;padding:0}
+  .nav-sep{display:none}
+  .nav-item{
+    flex:1 1 0;min-width:0;flex-direction:column;gap:2px;
+    min-height:46px;padding:6px 2px 5px;font-size:10.5px;line-height:1.15;
+    border-radius:var(--radius-xs)
+  }
+  .nav-item .ico,.nav-item>svg{width:19px;height:19px;display:block;margin:0 auto}
+  .nav-item>span:last-child,.nav-item>span:not(.ico){font-size:10.5px;white-space:nowrap}
+  .nav-item.active{box-shadow:none;background:var(--bg-soft);color:var(--brand)}
+  .nav-item.active .ico{color:var(--brand)}
+  .top-actions{order:1;flex:0 0 auto;margin-left:0}
+  .tb-btn{width:38px;min-width:38px;min-height:38px;padding:8px;border-radius:50%;justify-content:center}
   .tool-head{padding-top:env(safe-area-inset-top)}
   .tool-back{min-height:44px;padding:9px 15px}
   input,select,textarea{font-size:16px!important}
