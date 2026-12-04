@@ -1,0 +1,291 @@
+/* 统侨科工作台 · 加班统计原生模块 v10
+ * 从独立 iframe 融合为工作台原生视图：共用主题令牌 / 云同步 / 手机适配 / 提示条。
+ * 保留完整业务功能：录入、编辑、删除、时长自动换算、月度汇总、统侨模板 Excel 导入导出、清空。
+ * 去掉重复：独立登录/身份条/独立标题/独立 toast/独立配色（全部用工作台的）。
+ * 数据 key 仍为 tq_entries_徐梦华，与旧 iframe 版本完全兼容。
+ */
+(function () {
+  'use strict';
+  var G = window.XLSXGen;          // 统侨模板导出器（vendor/overtime/xlsx.js）
+  var XLSXL = window.XLSX;         // SheetJS（导入读取）
+  var USER = { name: '徐梦华', dept: '统侨科' };
+  var KEY = 'tq_entries_' + encodeURIComponent(USER.name);
+  var SET_KEY = 'tq_settings_' + encodeURIComponent(USER.name);
+  var LS_CURRENT = 'tq_current_user';
+  var TYPE_LABEL = { weekday: '工作日', weekend: '双休日', holiday: '法定节假日' };
+  var RATES = { weekday: 15, weekend: 20, holiday: 30 };
+  var CAPS = { weekday: 80, weekend: 160, holiday: 240 };
+
+  var entries = [], settings = {}, editingId = null, el = null, onChange = null, toast = null;
+
+  function $(id) { return (el || document).querySelector('#' + id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function thisMonth() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1); }
+  function todayCN() { var d = new Date(); return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日'; }
+  function monthKey(s) { return String(s || '').slice(0, 7); }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function fmt(n) { return (Math.round((Number(n) || 0) * 100) / 100).toString(); }
+  function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+  function effHours(h) { h = Number(h) || 0; return h < 1 ? 0 : Math.ceil(h); }
+  function subOf(type, hours) { var h = effHours(hours); return h <= 0 ? 0 : Math.min(h * (RATES[type] || 0), CAPS[type] || 0); }
+  function changed() { if (onChange) onChange(); }
+
+  function load() {
+    try { entries = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { entries = []; }
+    if (!Array.isArray(entries)) entries = [];
+    try { settings = JSON.parse(localStorage.getItem(SET_KEY) || '{}'); } catch (e) { settings = {}; }
+    if (!settings.month) settings.month = thisMonth();
+    if (!settings.unit) settings.unit = '高新区党群工作部';
+    try { localStorage.setItem(LS_CURRENT, JSON.stringify(USER)); } catch (e) {}
+  }
+  function saveEntries() { localStorage.setItem(KEY, JSON.stringify(entries)); changed(); }
+  function saveSettings() { localStorage.setItem(SET_KEY, JSON.stringify(settings)); }
+
+  // 起止时间 → 有效小时（不满 1h 不计；满 1h 后整小时向上取整，支持跨天）
+  function calcHours(start, end) {
+    if (!start || !end) return 0;
+    var a = start.split(':').map(Number), b = end.split(':').map(Number);
+    var mins = (b[0] * 60 + b[1]) - (a[0] * 60 + a[1]);
+    if (mins < 0) mins += 24 * 60;
+    if (mins < 60) return 0;
+    return Math.ceil(mins / 60);
+  }
+  function monthEntries() {
+    var m = ($('fMonth') && $('fMonth').value) || settings.month || thisMonth();
+    return entries.filter(function (e) { return monthKey(e.date) === m; }).sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
+  }
+
+  // ---------- 渲染骨架（只构建一次，后续只刷新动态区）----------
+  function render(root, ctx) {
+    el = root; onChange = ctx && ctx.onChange; toast = ctx && ctx.toast || function () {};
+    load();
+    var m = settings.month || thisMonth();
+    el.innerHTML =
+      '<div class="ot-hero">' +
+        '<div><div class="ot-kicker">加班统计与补贴核算</div><h2>加班记录 · ' + m.replace('-', '年') + '月</h2>' +
+        '<p>固定使用人：徐梦华（统侨科）　·　数据在云端与本机自动同步</p></div>' +
+        '<div class="ot-hero-kpi"><div><b id="otKHours">0</b><i>本月小时</i></div><div><b id="otKSub">0</b><i>本月补贴（元）</i></div><div><b id="otKCount">0</b><i>本月条数</i></div></div>' +
+      '</div>' +
+
+      '<div class="ot-grid">' +
+      '<section class="ot-card ot-form">' +
+        '<div class="ot-head"><h3 id="otFormTitle">录入加班记录</h3><span class="ot-sub">起止时间自动换算时长</span></div>' +
+        '<div class="ot-fields">' +
+          '<label class="ot-field"><span>加班日期 *</span><input id="fDate" type="date"></label>' +
+          '<label class="ot-field"><span>加班类型 *</span><select id="fType"><option value="weekday">工作日（15元/h，封顶80）</option><option value="weekend">双休日（20元/h，封顶160）</option><option value="holiday">法定节假日（30元/h，封顶240）</option></select></label>' +
+          '<label class="ot-field"><span>起始时间 *</span><input id="fStart" type="time" step="60"></label>' +
+          '<label class="ot-field"><span>终止时间 *</span><input id="fEnd" type="time" step="60"></label>' +
+          '<label class="ot-field wide"><span>加班事由</span><input id="fReason" placeholder="如：跟进侨联换届相关工作"></label>' +
+        '</div>' +
+        '<div class="ot-preview" id="hoursPreview">本次时长：<b>0</b> 小时（不满 1 小时不计，满 1 小时后按整小时向上取整）</div>' +
+        '<div class="ot-tip" id="formTip"></div>' +
+        '<div class="ot-actions"><button class="ot-btn primary" id="btnAdd">添加记录</button><button class="ot-btn ghost" id="btnClearForm">清空输入</button></div>' +
+      '</section>' +
+
+      '<section class="ot-card ot-list">' +
+        '<div class="ot-head"><h3>本月记录</h3>' +
+          '<div class="ot-monthctl"><button id="otPrev" title="上个月">‹</button><input id="fMonth" type="month" value="' + esc(m) + '"><button id="otNext" title="下个月">›</button></div></div>' +
+        '<div class="ot-count" id="entryTotalHint"></div>' +
+        '<div class="ot-tablewrap" id="entryTable"></div>' +
+        '<div class="ot-actions end"><button class="ot-btn danger sm" id="btnClearMonth">清空本月</button></div>' +
+      '</section>' +
+
+      '<section class="ot-card ot-summary">' +
+        '<div class="ot-head"><h3>本月汇总</h3><span class="ot-sub">按加班类型</span></div>' +
+        '<div id="summaryBox"></div>' +
+      '</section>' +
+
+      '<section class="ot-card ot-io">' +
+        '<div class="ot-head"><h3>Excel 导入 / 导出</h3><span class="ot-sub">按统侨模板</span></div>' +
+        '<p class="ot-note">导出生成含「公示表 + 发放表」的 Excel；导入可识别统侨模板中的公示表，按人按月覆盖更新，不影响其他人数据。</p>' +
+        '<div class="ot-actions"><button class="ot-btn primary" id="btnExport">导出本月 Excel</button><button class="ot-btn ghost" id="btnImport">导入 Excel</button>' +
+        '<button class="ot-btn danger sm" id="btnClearAll">清空全部</button><input type="file" id="fileImport" hidden accept=".xls,.xlsx"></div>' +
+        '<div class="ot-rule"><b>补贴口径</b>：工作日 15 元/h（当日封顶 80）；双休日 20 元/h（封顶 160）；法定节假日 30 元/h（封顶 240）。不满 1 小时不计，满 1 小时后按整小时向上取整。</div>' +
+      '</section>' +
+      '</div>';
+
+    bind();
+    refresh();
+  }
+
+  function updatePreview() {
+    var h = calcHours(($('fStart') || {}).value, ($('fEnd') || {}).value);
+    var node = $('hoursPreview'); if (!node) return h;
+    node.innerHTML = '本次时长：<b>' + h + '</b> 小时（' + (h ? '不满 1 小时不计，满 1 小时后按整小时向上取整' : '不满 1 小时的不计加班，无需录入') + '）';
+    return h;
+  }
+
+  function refresh() {
+    if (!el) return;
+    var list = monthEntries(), m = ($('fMonth').value || thisMonth());
+    var hours = 0, sub = 0;
+    list.forEach(function (e) { hours += num(e.hours); sub += subOf(e.type, e.hours); });
+    $('otKHours').textContent = fmt(hours);
+    $('otKSub').textContent = fmt(sub);
+    $('otKCount').textContent = list.length;
+    $('entryTotalHint').textContent = list.length ? ('共 ' + list.length + ' 条 · 合计 ' + fmt(hours) + ' 小时 / ¥' + fmt(sub)) : '本月暂无记录，请在左侧录入或导入 Excel';
+
+    if (!list.length) {
+      $('entryTable').innerHTML = '<div class="ot-empty">本月暂无记录</div>';
+    } else {
+      var h = '<div class="ot-scroll"><table class="ot-table"><thead><tr><th>日期</th><th>类型</th><th>时长</th><th>起止</th><th>事由</th><th>操作</th></tr></thead><tbody>';
+      list.forEach(function (e, i) {
+        h += '<tr><td>' + esc(e.date) + '</td><td><span class="ot-tag ' + esc(e.type) + '">' + (TYPE_LABEL[e.type] || '其他') + '</span></td>' +
+          '<td><b>' + fmt(e.hours) + '</b> h</td><td>' + esc(e.start || '') + '–' + esc(e.end || '') + '</td>' +
+          '<td class="ot-reason">' + esc(e.reason || '—') + '</td>' +
+          '<td class="ot-ops"><button data-edit="' + esc(e.id) + '">编辑</button><button class="del" data-del="' + esc(e.id) + '">删</button></td></tr>';
+      });
+      $('entryTable').innerHTML = h + '</tbody></table></div>';
+      $$('#entryTable [data-edit]').forEach(function (b) { b.onclick = function () { startEdit(b.getAttribute('data-edit')); }; });
+      $$('#entryTable [data-del]').forEach(function (b) { b.onclick = function () { delEntry(b.getAttribute('data-del')); }; });
+    }
+
+    var by = { weekday: { h: 0, s: 0 }, weekend: { h: 0, s: 0 }, holiday: { h: 0, s: 0 } };
+    list.forEach(function (e) { var k = by[e.type] ? e.type : 'weekday'; by[k].h += num(e.hours); by[k].s += subOf(e.type, e.hours); });
+    var st = '<div class="ot-sumgrid">';
+    ['weekday', 'weekend', 'holiday'].forEach(function (k) {
+      st += '<div class="ot-sumcell"><span class="ot-tag ' + k + '">' + TYPE_LABEL[k] + '</span><b>' + fmt(by[k].h) + ' <i>小时</i></b><em>¥ ' + fmt(by[k].s) + '</em></div>';
+    });
+    st += '</div><div class="ot-sumtotal">合计 <b>' + fmt(hours) + ' 小时</b> · 补贴 <b>¥ ' + fmt(sub) + '</b></div>';
+    $('summaryBox').innerHTML = st;
+  }
+  function $$(sel) { return Array.prototype.slice.call(el.querySelectorAll(sel)); }
+
+  function startEdit(id) {
+    var e = entries.filter(function (x) { return x.id === id; })[0]; if (!e) return;
+    editingId = id;
+    $('fDate').value = e.date; $('fType').value = e.type;
+    $('fStart').value = e.start || ''; $('fEnd').value = e.end || ''; $('fReason').value = e.reason || '';
+    $('btnAdd').textContent = '保存修改'; $('otFormTitle').textContent = '编辑加班记录';
+    updatePreview();
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function clearForm() {
+    editingId = null; $('fDate').value = ''; $('fType').value = 'weekday';
+    $('fStart').value = ''; $('fEnd').value = ''; $('fReason').value = '';
+    $('btnAdd').textContent = '添加记录'; $('otFormTitle').textContent = '录入加班记录';
+    $('formTip').textContent = ''; updatePreview();
+  }
+  function addOrUpdate() {
+    var date = $('fDate').value, type = $('fType').value, start = $('fStart').value, end = $('fEnd').value;
+    var hours = calcHours(start, end), tip = $('formTip');
+    if (!date) { tip.textContent = '请选择加班日期'; return; }
+    if (!start || !end) { tip.textContent = '请填写起止时间'; return; }
+    if (!(hours > 0)) { tip.textContent = '起止时间换算后需满 1 小时才算加班'; return; }
+    tip.textContent = '';
+    var wasEditing = !!editingId;
+    var rec = { id: editingId || uid(), name: USER.name, dept: USER.dept, date: date, type: type, hours: hours, start: start, end: end, reason: $('fReason').value.trim() };
+    if (editingId) {
+      var i = -1; entries.forEach(function (x, j) { if (x.id === editingId) i = j; });
+      if (i >= 0) entries[i] = rec;
+    } else entries.push(rec);
+    saveEntries();
+    if (monthKey(date) !== $('fMonth').value) { $('fMonth').value = monthKey(date); settings.month = monthKey(date); saveSettings(); }
+    clearForm(); refresh(); toast(wasEditing ? '已更新记录' : '已添加记录');
+  }
+  function delEntry(id) {
+    if (!window.confirm('确定删除这条记录？')) return;
+    entries = entries.filter(function (x) { return x.id !== id; });
+    saveEntries(); refresh(); toast('已删除');
+  }
+  function shiftMonth(d) {
+    var p = ($('fMonth').value || thisMonth()).split('-'), y = +p[0], m = +p[1] - 1 + d;
+    if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; }
+    $('fMonth').value = y + '-' + pad(m + 1); settings.month = $('fMonth').value; saveSettings(); refresh();
+  }
+
+  // ---------- Excel 导出 / 导入（原工具完整逻辑）----------
+  function b64ToBuf(b64) { var bin = atob(b64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i); return arr.buffer; }
+  function exportXlsx() {
+    var list = monthEntries();
+    if (!list.length) { toast('本月暂无记录，无法导出'); return; }
+    if (!G || !window.TQ_TEMPLATE_B64) { alert('模板未加载，请刷新页面后重试'); return; }
+    var y = +settings.month.split('-')[0], mo = +settings.month.split('-')[1], today = todayCN();
+    try {
+      var res = G.fillTemplate({ year: y, month: mo, unit: settings.unit, pubStart: today, pubEnd: today, makeDate: today, timeStr: today }, list, b64ToBuf(window.TQ_TEMPLATE_B64));
+      G.downloadXlsx(res.buf, '统侨加班_' + y + '-' + pad(mo) + '月_公示表+发放表.xlsx');
+      toast('已导出 ' + y + '年' + mo + '月表格（补贴合计 ' + res.subT + ' 元）');
+    } catch (err) { alert('导出失败：' + (err && err.message ? err.message : err)); }
+  }
+  function excelDate(v) {
+    if (v == null || v === '') return '';
+    if (v instanceof Date) return v.getFullYear() + '-' + pad(v.getMonth() + 1) + '-' + pad(v.getDate());
+    var s = Number(v); if (!isFinite(s)) { var d = new Date(String(v)); return isNaN(d) ? '' : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    var d2 = new Date((s - 25569) * 86400000); return isNaN(d2) ? '' : d2.getFullYear() + '-' + pad(d2.getMonth() + 1) + '-' + pad(d2.getDate());
+  }
+  function fracTime(v) {
+    if (v == null || v === '') return '';
+    if (v instanceof Date) return pad(v.getHours()) + ':' + pad(v.getMinutes());
+    var s = String(v).trim(); if (/^\d{1,2}:\d{2}/.test(s)) return s.slice(0, 5);
+    var f = Number(v); if (!isFinite(f) || f < 0 || f >= 1) return '';
+    var t = Math.round(f * 24 * 60); return pad(Math.floor(t / 60)) + ':' + pad(t % 60);
+  }
+  function parseRows(rows) {
+    var head = -1;
+    for (var i = 0; i < rows.length; i++) { var j = (rows[i] || []).map(String).join(' '); if (j.indexOf('姓名') >= 0 && j.indexOf('加班日期') >= 0) { head = i; break; } }
+    if (head < 0) return [];
+    var out = [];
+    for (var r = head + 1; r < rows.length; r++) {
+      var row = rows[r] || [];
+      var c02 = [row[0], row[1], row[2]].map(function (x) { return String(x == null ? '' : x).trim(); });
+      if (c02.some(function (v) { return v === '小计' || v === '合计'; })) break;
+      if (String(row[0] == null ? '' : row[0]).indexOf('制表') >= 0) break;
+      var name = c02[2]; if (!name) continue;
+      var date = excelDate(row[3]); if (!date) continue;
+      var dept = c02[1], wk = num(row[4]), we = num(row[5]), ho = num(row[6]);
+      var start = fracTime(row[7]), end = fracTime(row[8]), reason = String(row[9] == null ? '' : row[9]).trim();
+      function mk(type, h) { return { id: uid(), name: name, dept: dept, date: date, type: type, hours: Math.round(h * 100) / 100, start: start, end: end, reason: reason }; }
+      if (wk > 0) out.push(mk('weekday', wk)); if (we > 0) out.push(mk('weekend', we)); if (ho > 0) out.push(mk('holiday', ho));
+    }
+    return out;
+  }
+  function importFile(file) {
+    if (!XLSXL) { alert('导入组件未加载，请刷新后重试'); return; }
+    var fr = new FileReader();
+    fr.onload = function (ev) {
+      try {
+        var wb = XLSXL.read(ev.target.result, { type: 'array' });
+        var sn = wb.SheetNames.filter(function (n) { return String(n).indexOf('公示') >= 0; })[0] || wb.SheetNames[0];
+        var rows = XLSXL.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' });
+        var parsed = parseRows(rows);
+        if (!parsed.length) { alert('未识别到公示表加班记录，请确认是统侨模板（含「公示表」工作表）'); return; }
+        var months = {};
+        parsed.forEach(function (e) { (months[e.name] = months[e.name] || {})[monthKey(e.date)] = 1; });
+        Object.keys(months).forEach(function (name) {
+          var k = 'tq_entries_' + encodeURIComponent(name), old = [];
+          try { old = JSON.parse(localStorage.getItem(k) || '[]'); } catch (e) { old = []; }
+          old = old.filter(function (x) { return !months[name][monthKey(x.date)]; });
+          localStorage.setItem(k, JSON.stringify(old.concat(parsed.filter(function (e) { return e.name === name; }))));
+        });
+        load(); refresh(); changed();
+        toast('已导入 ' + parsed.length + ' 条记录（' + Object.keys(months).length + ' 人）');
+      } catch (err) { alert('导入失败：' + (err && err.message ? err.message : err)); }
+    };
+    fr.readAsArrayBuffer(file);
+  }
+
+  function bind() {
+    $('fStart').addEventListener('change', updatePreview);
+    $('fEnd').addEventListener('change', updatePreview);
+    $('btnAdd').onclick = addOrUpdate;
+    $('btnClearForm').onclick = clearForm;
+    $('fMonth').onchange = function () { settings.month = this.value; saveSettings(); refresh(); };
+    $('otPrev').onclick = function () { shiftMonth(-1); };
+    $('otNext').onclick = function () { shiftMonth(1); };
+    $('btnClearMonth').onclick = function () {
+      var m = $('fMonth').value;
+      if (!window.confirm('确定清空 ' + m + ' 本月所有记录？')) return;
+      entries = entries.filter(function (e) { return monthKey(e.date) !== m; }); saveEntries(); refresh(); toast('已清空本月');
+    };
+    $('btnClearAll').onclick = function () {
+      if (!window.confirm('确定清空本人全部数据？此操作不可恢复。')) return;
+      entries = []; saveEntries(); refresh(); toast('已清空全部');
+    };
+    $('btnExport').onclick = exportXlsx;
+    $('btnImport').onclick = function () { $('fileImport').click(); };
+    $('fileImport').onchange = function () { if (this.files[0]) importFile(this.files[0]); this.value = ''; };
+  }
+
+  window.TQNativeOvertime = { render: render };
+})();
