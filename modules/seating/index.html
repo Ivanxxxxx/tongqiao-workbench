@@ -31,8 +31,78 @@
         }, opts);
       })();
     </script>
-    <script type="module" crossorigin src="./assets/index-CswYYwQg.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-DzGZTwiA.css">
+    <style id="tq-theme-bridge"></style>
+    <script>
+      /* 工作台主题桥接：接收父页推送的主题令牌，把本工具 Tailwind 编译死的配色类动态覆盖，
+         使宴席排座跟随工作台 10 套风格换肤。React 逻辑一行不改，功能零损失。 */
+      (function () {
+        function hexToRgb(hex) {
+          var h = String(hex || '').replace('#', '');
+          if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+          if (!/^[0-9a-fA-F]{6}$/.test(h)) return null;
+          return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];
+        }
+        function rgbStr(hex, alpha) {
+          var c = hexToRgb(hex); if (!c) return null;
+          return 'rgb(' + c[0] + ' ' + c[1] + ' ' + c[2] + (alpha != null ? ' / ' + alpha : '') + ')';
+        }
+        function mix(hex, withHex, ratio) {
+          var a = hexToRgb(hex), b = hexToRgb(withHex);
+          if (!a || !b) return hex;
+          var r = Math.round(a[0]*(1-ratio)+b[0]*ratio), g = Math.round(a[1]*(1-ratio)+b[1]*ratio), bl = Math.round(a[2]*(1-ratio)+b[2]*ratio);
+          return '#' + [r,g,bl].map(function(v){ return ('0'+v.toString(16)).slice(-2); }).join('');
+        }
+        function apply(t) {
+          if (!t) return;
+          var brand = t.brand || '#e0789f', bg = t.bg || '#fdf7fa', card = t.card || '#ffffff';
+          var line = t.line || '#f3e1ea', line2 = t.lineStrong || line, txt = t.txt || '#4a3540';
+          var muted = t.muted || '#9b8290', radius = t.radius || '18px', radiusS = t.radiusS || '13px';
+          var css =
+            /* 主色：accent → 工作台品牌色 */
+            '.bg-accent{--tw-bg-opacity:1;background-color:' + rgbStr(brand) + '!important}' +
+            '.text-accent{--tw-text-opacity:1;color:' + rgbStr(brand) + '!important}' +
+            '.border-accent{--tw-border-opacity:1;border-color:' + rgbStr(brand) + '!important}' +
+            '.bg-accent-soft{--tw-bg-opacity:1;background-color:' + rgbStr(mix(brand, '#ffffff', 0.88)) + '!important}' +
+            /* 画布底色 paper → 工作台页面底色（略深一点让白桌凸显） */
+            '.bg-paper{--tw-bg-opacity:1;background-color:' + rgbStr(mix(bg, '#000000', 0.06)) + '!important}' +
+            'html,body{background:' + bg + '!important;color:' + txt + '!important}' +
+            /* 卡片面 → 工作台卡片色 */
+            '.bg-surface{--tw-bg-opacity:1;background-color:' + rgbStr(card) + '!important}' +
+            '.bg-surface-2{--tw-bg-opacity:1;background-color:' + rgbStr(mix(card, bg, 0.5)) + '!important}' +
+            /* 描边 → 工作台描边 */
+            '.border-line{--tw-border-opacity:1;border-color:' + rgbStr(line2) + '!important}' +
+            '.border-line-strong{--tw-border-opacity:1;border-color:' + rgbStr(line) + '!important}' +
+            ':root{--line:' + line + '!important;--line-strong:' + line2 + '!important;--ink:' + txt + '!important;--ink-2:' + muted + '!important;--accent:' + brand + '!important;--accent-soft:' + mix(brand, '#ffffff', 0.88) + '!important;--paper:' + bg + '!important;--surface:' + card + '!important}' +
+            /* 原应用里散落的硬编码砖红/米灰，统一收敛到工作台主题 */
+            '.text-\\[\\#b04a3a\\]{color:' + rgbStr(mix(brand, '#000000', 0.18)) + '!important}' +
+            '.hover\\:text-\\[\\#b04a3a\\]:hover{color:' + rgbStr(mix(brand, '#000000', 0.18)) + '!important}' +
+            '.bg-\\[\\#efece4\\]{background-color:' + rgbStr(mix(card, bg, 0.55)) + '!important}' +
+            '.hover\\:bg-\\[\\#efece4\\]:hover{background-color:' + rgbStr(mix(card, bg, 0.55)) + '!important}' +
+            /* btn-primary 用 @apply 编译进了固定 accent，类名里没有 bg-accent，需单独覆盖 */
+            '.btn-primary{background-color:' + rgbStr(brand) + '!important;border-color:' + rgbStr(brand) + '!important}' +
+            '.btn-primary:hover{background-color:' + rgbStr(mix(brand, '#000000', 0.12)) + '!important;border-color:' + rgbStr(mix(brand, '#000000', 0.12)) + '!important}' +
+            /* 圆角随主题（只覆盖通用按钮/卡片，画布元素保持自身造型） */
+            '.btn{border-radius:' + radiusS + '!important}' +
+            '.input{border-radius:' + radiusS + '!important}';
+          var s = document.getElementById('tq-theme-bridge');
+          if (s) s.textContent = css;
+          document.documentElement.setAttribute('data-tq-theme', t.theme || 'sakura');
+        }
+        window.addEventListener('message', function (e) {
+          var d = e.data;
+          if (d && d.type === 'tq:theme') apply(d.tokens);
+        });
+        /* 加载后主动向父页请求当前主题（覆盖"工具先于推送打开"的情况）*/
+        function ask() {
+          try { if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'tq:theme:ask' }, '*'); } catch (e) {}
+        }
+        if (document.readyState === 'complete') ask();
+        else window.addEventListener('load', ask);
+        setTimeout(ask, 400); setTimeout(ask, 1200);
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-CswYYwQg.js"></script>
   </head>
   <body>
     <div id="root"></div>
