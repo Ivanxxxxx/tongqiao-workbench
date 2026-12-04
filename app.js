@@ -333,7 +333,7 @@
   function loadScript(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=17';
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=18';
       s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
       document.head.appendChild(s);
     });
@@ -391,9 +391,14 @@
         target.setAttribute('data-id', tool.id);
         target.setAttribute('title', tool.name);
         target.setAttribute('allow', 'clipboard-write; fullscreen');
-        target.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=11';
+        target.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=12';
         target.addEventListener('load', function () { setTimeout(pushThemeToTools, 120); });
-        if (TOOL_MIN_WIDTH[tool.id]) target.style.minWidth = TOOL_MIN_WIDTH[tool.id] + 'px';
+        // 窄屏不再强制最小宽度（工具自身已做手机/平板适配），否则手机页面会被撑出横向滚动
+        if (TOOL_MIN_WIDTH[tool.id] && window.innerWidth >= TOOL_MIN_WIDTH[tool.id]) {
+          target.style.minWidth = TOOL_MIN_WIDTH[tool.id] + 'px';
+        } else {
+          target.style.minWidth = '';
+        }
         box.appendChild(target);
       }
       currentFrame = target;
@@ -411,8 +416,10 @@
   function fitToolFrame() {
     if (!currentFrame || !currentFrame.classList.contains('on')) return;
     var top = currentFrame.getBoundingClientRect().top;
-    // 工具模式下顶部导航已隐藏，iframe 直接铺满剩余视口；最低 640px 保证可用，超出时工具内部自行滚动
-    currentFrame.style.height = Math.max(640, window.innerHeight - top - 16) + 'px';
+    // 工具模式下顶部导航已隐藏，iframe 直接铺满剩余视口；桌面最低 640px 保证可用，
+    // 手机/横屏矮视口按可用高度来，避免整页被撑破出现双滚动
+    var min = window.innerHeight < 700 ? 300 : 640;
+    currentFrame.style.height = Math.max(min, window.innerHeight - top - 16) + 'px';
   }
   window.addEventListener('resize', function () { setTimeout(fitToolFrame, 60); });
   if ($('#toolBack')) $('#toolBack').onclick = function () { route('tools'); };
