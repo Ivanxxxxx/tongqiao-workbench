@@ -131,7 +131,8 @@
         display: none;
         position: fixed;
         left: 12px;
-        bottom: calc(12px + env(safe-area-inset-bottom));
+        /* 抬到缩放条上方，否则 390 宽下和“适应/100%”那排按钮叠在一起点不到 */
+        bottom: calc(58px + env(safe-area-inset-bottom));
         z-index: 46;
         align-items: center;
         gap: 6px;
@@ -193,6 +194,67 @@
       .tq-toast.out {
         opacity: 0;
         transform: translateX(-50%) translateY(8px);
+      }
+      /* ===== 折叠：顶栏工具栏 / 左侧名单 =====
+         原应用顶栏 98px 两行、名单面板 268px，画布只剩 1098×628。
+         收起后画布能到 1366×726，平板上尤其明显。 */
+      html.tq-hdr-fold .app-shell > header {
+        display: none;
+      }
+      /* 名单折叠只在有空间折叠的屏幕上生效（手机竖屏用底部抽屉，收起来会连带把抽屉弄没） */
+      @media (min-width: 641px) {
+        html.tq-aside-fold .app-shell > div.flex.min-h-0.flex-1 > aside {
+          display: none;
+        }
+      }
+      @media (max-width: 640px) and (orientation: portrait) {
+        .tq-fold-bar button[data-tq='aside'] {
+          display: none;
+        }
+      }
+      .tq-fold-bar {
+        position: fixed;
+        right: 12px;
+        z-index: 44;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .tq-fold-bar button {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 30px;
+        padding: 0 11px;
+        border: 1px solid var(--line-strong, #d6d3d1);
+        border-radius: 999px;
+        background: var(--surface, #fff);
+        color: var(--ink, #1c1917);
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        cursor: pointer;
+        transition: background 0.15s, border-color 0.15s, color 0.15s;
+      }
+      .tq-fold-bar button svg {
+        width: 12px;
+        height: 12px;
+        flex: 0 0 auto;
+      }
+      .tq-fold-bar button:hover {
+        border-color: var(--accent, #b04a3a);
+        color: var(--accent, #b04a3a);
+      }
+      /* 折叠态用实心主色，一眼看出“现在是收着的” */
+      .tq-fold-bar button.on {
+        background: var(--accent, #b04a3a);
+        border-color: var(--accent, #b04a3a);
+        color: #fff;
+      }
+      html.tq-sheet-open .tq-fold-bar {
+        display: none;
       }
     </style>
     <script>
@@ -569,6 +631,103 @@
               document.documentElement.classList.remove('tq-sheet-open');
             }
           });
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+        else boot();
+      })();
+
+      /* ===== 折叠开关：顶部工具栏 / 左侧名单 =====
+         顶栏 98px、名单 268px 都是常驻的，画布被挤到 1098×628。
+         收起来后画布能到整块 1366×726，排位时看得全、拖得准。
+         状态记在 localStorage，下次进来保持上次的样子。 */
+      (function () {
+        var KEY = 'tq_seating_fold_v1';
+        var st = { hdr: false, aside: false };
+        try {
+          var raw = JSON.parse(localStorage.getItem(KEY) || '{}');
+          st.hdr = !!raw.hdr;
+          st.aside = !!raw.aside;
+        } catch (e) {}
+
+        var ICO = {
+          down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
+          up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>',
+          left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',
+          right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>'
+        };
+
+        var bar = null, btnHdr = null, btnAside = null;
+
+        function save() {
+          try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {}
+        }
+        function place() {
+          if (!bar) return;
+          var c = document.querySelector('[data-canvas]');
+          var top = 8;
+          if (c) {
+            var r = c.getBoundingClientRect();
+            if (r.height > 40) top = r.top + 8;
+          }
+          bar.style.top = Math.round(Math.max(6, top)) + 'px';
+        }
+        function sync() {
+          var html = document.documentElement;
+          html.classList.toggle('tq-hdr-fold', st.hdr);
+          html.classList.toggle('tq-aside-fold', st.aside);
+          if (btnHdr) {
+            btnHdr.innerHTML = (st.hdr ? ICO.down : ICO.up) + '<span>顶栏</span>';
+            btnHdr.classList.toggle('on', st.hdr);
+            btnHdr.title = st.hdr ? '展开顶部工具栏' : '收起顶部工具栏（画布变高）';
+          }
+          if (btnAside) {
+            btnAside.innerHTML = (st.aside ? ICO.right : ICO.left) + '<span>名单</span>';
+            btnAside.classList.toggle('on', st.aside);
+            btnAside.title = st.aside ? '展开左侧名单' : '收起左侧名单（画布变宽）';
+          }
+          place();
+        }
+        function mount() {
+          if (document.querySelector('.tq-fold-bar')) return;
+          bar = document.createElement('div');
+          bar.className = 'tq-fold-bar';
+          btnHdr = document.createElement('button');
+          btnHdr.type = 'button';
+          btnHdr.setAttribute('data-tq', 'hdr');
+          btnHdr.addEventListener('click', function (e) {
+            e.stopPropagation();
+            st.hdr = !st.hdr;
+            save();
+            sync();
+          });
+          btnAside = document.createElement('button');
+          btnAside.type = 'button';
+          btnAside.setAttribute('data-tq', 'aside');
+          btnAside.addEventListener('click', function (e) {
+            e.stopPropagation();
+            st.aside = !st.aside;
+            save();
+            sync();
+          });
+          bar.appendChild(btnHdr);
+          bar.appendChild(btnAside);
+          document.body.appendChild(bar);
+          sync();
+          window.addEventListener('resize', place);
+          window.addEventListener('orientationchange', function () { setTimeout(place, 260); });
+          var c = document.querySelector('[data-canvas]');
+          if (window.ResizeObserver && c) {
+            try { new ResizeObserver(function () { place(); }).observe(c); } catch (e) {}
+          }
+        }
+        function boot() {
+          mount();
+          // 画布是 React 渲染出来的，晚一点才到位，前几秒再校正几次位置
+          var n = 0;
+          var t = setInterval(function () {
+            place();
+            if (++n > 12) clearInterval(t);
+          }, 300);
         }
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
         else boot();
