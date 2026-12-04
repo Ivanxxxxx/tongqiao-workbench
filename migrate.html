@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>统侨科工作台 · 数据搬家</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#fdf7fa;color:#4a3540;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;font-size:14px}
+  .box{max-width:760px;margin:40px auto;padding:0 18px}
+  h1{font-size:22px;margin:0 0 6px}
+  .sub{color:#9b8290;font-size:13px;margin-bottom:22px}
+  .card{background:#fff;border:1px solid #f3e1ea;border-radius:16px;padding:22px;margin-bottom:16px;box-shadow:0 4px 20px rgba(214,120,158,.09)}
+  .step{display:inline-block;background:#e0789f;color:#fff;border-radius:999px;padding:2px 11px;font-size:12px;font-weight:700;margin-right:8px}
+  h2{font-size:16px;margin:0 0 8px}
+  p{line-height:1.8;margin:6px 0;color:#7d6572}
+  textarea{width:100%;min-height:150px;border:1px solid #f3e1ea;border-radius:10px;padding:12px;font-size:12px;line-height:1.6;font-family:ui-monospace,Menlo,Consolas,monospace;background:#fdf7fa;color:#4a3540;resize:vertical}
+  .btn{border:0;background:#e0789f;color:#fff;border-radius:10px;padding:10px 20px;font-size:13px;font-weight:700;cursor:pointer;margin-top:10px}
+  .btn:hover{background:#c65b85}
+  .btn.ghost{background:#fbeef3;color:#a35777}
+  .msg{margin-top:12px;font-size:13px;color:#3f9e78;min-height:20px;line-height:1.7}
+  .warn{background:#fff8ec;border:1px solid #f5dfb8;border-radius:10px;padding:12px 14px;color:#8a6325;font-size:12.5px;line-height:1.8;margin-top:14px}
+  a{color:#c65b85}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>统侨科工作台 · 数据搬家</h1>
+  <div class="sub">换服务器或换域名时，把本机浏览器里的数据完整搬过去。不使用网络，不上传。</div>
+
+  <div class="card">
+    <h2><span class="step">第 1 步</span>在旧地址导出</h2>
+    <p>打开原来的工作台地址（例如 github.io 那个），在本页点「导出全部数据」，把下面文本框里的内容全选复制。</p>
+    <button class="btn" id="btnExport">导出全部数据</button>
+    <textarea id="out" placeholder="点上面按钮后，这里会出现一串数据，请全选复制"></textarea>
+    <div class="msg" id="msg1"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">第 2 步</span>在新地址导入</h2>
+    <p>打开新服务器上的工作台地址，进入本页，把刚才复制的内容粘贴到下面，点「导入全部数据」，然后回到工作台刷新一次。</p>
+    <textarea id="in" placeholder="把第 1 步复制的内容粘贴到这里"></textarea>
+    <button class="btn" id="btnImport">导入全部数据</button>
+    <div class="msg" id="msg2"></div>
+    <div class="warn">注意：导入会覆盖新地址本机浏览器里的同名数据。旧地址的数据不会消失，可以随时回来重新导出。加班记录、待办、便签、主题、通讯录、宴席方案都会一起搬过去。</div>
+  </div>
+
+  <p style="text-align:center"><a href="./index.html">← 返回工作台</a></p>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function dump() {
+    var o = {};
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k) continue;
+      try { o[k] = localStorage.getItem(k); } catch (e) {}
+    }
+    return JSON.stringify({ app: 'tongqiao-workbench', version: 1, exportedAt: new Date().toISOString(), data: o }, null, 2);
+  }
+  $('btnExport').onclick = function () {
+    var s = dump();
+    $('out').value = s;
+    $('msg1').textContent = '已导出 ' + Object.keys(JSON.parse(s).data).length + ' 项数据，请全选上面的文本框复制。';
+    $('out').focus(); $('out').select();
+  };
+  $('btnImport').onclick = function () {
+    var raw = ($('in').value || '').trim();
+    if (!raw) { $('msg2').textContent = '请先粘贴数据。'; return; }
+    var obj;
+    try { obj = JSON.parse(raw); } catch (e) { $('msg2').textContent = '数据格式不对，请确认复制完整。'; return; }
+    var d = obj && obj.data;
+    if (!d || typeof d !== 'object') { $('msg2').textContent = '这不是工作台导出的备份文件。'; return; }
+    var n = 0;
+    try {
+      Object.keys(d).forEach(function (k) { localStorage.setItem(k, d[k]); n++; });
+    } catch (e) {
+      $('msg2').textContent = '写入失败：' + e.message + '（可能是浏览器隐私模式或空间已满）';
+      return;
+    }
+    $('msg2').textContent = '导入完成，共 ' + n + ' 项。请点下方链接回工作台并刷新一次。';
+  };
+})();
+</script>
+</body>
+</html>
