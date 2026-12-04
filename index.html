@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<!-- build: v8.0 工具全屏专注模式（隐藏顶栏/面包屑）+ 修复画布滚轮缩放连带滚动页面 -->
+<!-- build: v8.1 移除面包屑；工具全屏专注 + 画布滚轮缩放修复 -->
 <html lang="zh-CN" data-theme="sakura">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>统侨科工作台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23e07ba4'/%3E%3Cpath d='M17 26h13v21H17zM34 18h13v29H34z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=10">
+<link rel="stylesheet" href="styles.css?v=11">
 </head>
 <body>
 <div class="app">
@@ -56,7 +56,6 @@
 
   <!-- 主体 -->
   <div class="wrap">
-    <div class="crumb" id="crumb">工作区 / <b>首页</b></div>
     <main class="content" id="content"></main>
     <!-- 内置工具视图：工具在工作台内部运行，不跳外链、不遮挡 -->
     <section class="tool-view" id="toolView" hidden>
@@ -79,6 +78,6 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
