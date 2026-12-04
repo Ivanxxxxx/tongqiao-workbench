@@ -1,5 +1,6 @@
 /* 统侨科工作台 · 核心逻辑
- * 所有个性化配置存本机 localStorage，不联网、不入库。
+ * 个性化配置本机 localStorage 优先渲染，并由 cloud.js 自动同步到应用专属云数据库（跨设备可用）。
+ * 云端不可用时静默降级为纯本地，不影响使用。
  * 功能原生融入：模块在本应用内切换显示，不做外链跳转。
  */
 (function () {
@@ -23,9 +24,19 @@
 
   // ---------- 默认数据 ----------
   var DEFAULT_TOOLS = [
-    { id: 'overtime', name: '加班统计与补贴核算', cat: '业务工具', desc: '录入加班、自动算补贴、按统侨模板导出公示表与发放表 Excel', icon: '⏱', color: '#2f6fed', type: 'module', path: 'modules/overtime/index.html', group: '常用工具', show: true, pinned: true },
-    { id: 'seating', name: '宴席排座', cat: '业务工具', desc: '名单导入、四种场景一键排位、导出 PNG 与座位清单 Excel', icon: '🍽', color: '#0d9488', type: 'module', path: 'modules/seating/index.html', group: '常用工具', show: true, pinned: true }
+    { id: 'overtime', name: '加班统计与补贴核算', cat: '业务工具', desc: '录入加班、自动算补贴、按统侨模板导出公示表与发放表 Excel', icon: '⏱', color: '#2f6fed', type: 'native', native: 'overtime', path: '', group: '常用工具', show: true, pinned: true },
+    { id: 'seating', name: '宴席排座', cat: '业务工具', desc: '名单导入、四种场景一键排位、导出 PNG 与座位清单 Excel', icon: '🍽', color: '#0d9488', type: 'module', path: 'modules/seating/index.html', group: '常用工具', show: true, pinned: true },
+    { id: 'pdf', name: '格式转换', cat: '效率工具', desc: 'PDF 与 Word / PPT / 图片互转，本机处理不上传', icon: '转', color: '#8b6fc0', type: 'native', native: 'pdf', path: '', group: '常用工具', show: true, pinned: true }
   ];
+  // 老配置升级：v9 的加班是 iframe、没有 PDF 工具；首次加载时原地迁移，不丢用户排序
+  function migrateTools(list) {
+    if (!Array.isArray(list)) list = JSON.parse(JSON.stringify(DEFAULT_TOOLS));
+    var byId = {};
+    list.forEach(function (t) { if (t && t.id) byId[t.id] = t; });
+    if (byId.overtime) { byId.overtime.type = 'native'; byId.overtime.native = 'overtime'; byId.overtime.path = ''; }
+    if (!byId.pdf) list.push(JSON.parse(JSON.stringify(DEFAULT_TOOLS[2])));
+    return list;
+  }
   var DEFAULT_CFG = {
     theme: 'sakura',
     brand: '#e0789f',
@@ -52,6 +63,8 @@
       Object.keys(DEFAULT_CFG).forEach(function (k) {
         if (cfg[k] === undefined) cfg[k] = JSON.parse(JSON.stringify(DEFAULT_CFG[k]));
       });
+      // 工具迁移：加班原生化 + 新增格式转换
+      cfg.tools = migrateTools(cfg.tools);
       // 主题迁移：老版 light/dark/warm/green → 新版风格 id
       var migrate = { light: 'sakura', dark: 'night', warm: 'cream', green: 'mint' };
       if (migrate[cfg.theme]) cfg.theme = migrate[cfg.theme];
@@ -61,8 +74,132 @@
       return cfg;
     } catch (e) { return JSON.parse(JSON.stringify(DEFAULT_CFG)); }
   }
-  function save() { localStorage.setItem(KEY, JSON.stringify(cfg)); }
+  function save() {
+    localStorage.setItem(KEY, JSON.stringify(cfg));
+    scheduleCfgPush();
+  }
   var cfg = load();
+
+  // ---------- 云服务同步 ----------
+  // 水位：每个 slot 最近一次成功同步的时间戳，存本地，用于判断云端是否更新
+  var SYNC_PREFIX = 'tq_sync_ts_';
+  var cfgPushTimer = null;
+  var applyingRemote = false;   // 应用云端数据时避免再次回推
+  function localStamp(slot) { try { return parseInt(localStorage.getItem(SYNC_PREFIX + slot) || '0', 10) || 0; } catch (e) { return 0; } }
+  function setStamp(slot, ts) { try { localStorage.setItem(SYNC_PREFIX + slot, String(ts)); } catch (e) {} }
+  function cloudOn() { return !!(window.TQCloud && TQCloud.enabled()); }
+
+  // 配置变更 → 防抖 400ms 上云
+  function scheduleCfgPush() {
+    if (applyingRemote || !cloudOn()) return;
+    clearTimeout(cfgPushTimer);
+    cfgPushTimer = setTimeout(function () {
+      var ts = Date.now();
+      TQCloud.set('cfg', cfg, ts).then(function (ok) { if (ok) setStamp('cfg', ts); });
+    }, 400);
+  }
+
+  // 拉取一个 slot，若云端更新则应用并返回 true
+  function pullCfg() {
+    if (!cloudOn()) return Promise.resolve(false);
+    return TQCloud.get('cfg').then(function (r) {
+      if (!r || !r.data || typeof r.data !== 'object') return false;
+      if (r.ts <= localStamp('cfg')) return false;              // 云端不比本地新
+      applyingRemote = true;
+      var nc = JSON.parse(JSON.stringify(DEFAULT_CFG));
+      Object.keys(r.data).forEach(function (k) { nc[k] = r.data[k]; });
+      Object.keys(DEFAULT_CFG).forEach(function (k) { if (nc[k] === undefined) nc[k] = JSON.parse(JSON.stringify(DEFAULT_CFG[k])); });
+      nc.tools = migrateTools(nc.tools);
+      cfg = nc;
+      localStorage.setItem(KEY, JSON.stringify(cfg));
+      setStamp('cfg', r.ts);
+      applyingRemote = false;
+      return true;
+    }).catch(function () { applyingRemote = false; return false; });
+  }
+
+  // 加班数据：本机 OT_KEY 的指纹变化即上云；启动时按时间戳拉取
+  var otLastSig = '';
+  function otSignature() { try { return localStorage.getItem(OT_KEY) || '[]'; } catch (e) { return '[]'; } }
+  function pushOvertime() {
+    if (!cloudOn()) return;
+    var raw = otSignature();
+    var ts = Date.now();
+    var list; try { list = JSON.parse(raw); } catch (e) { list = []; }
+    TQCloud.set('overtime', list, ts).then(function (ok) { if (ok) setStamp('overtime', ts); });
+  }
+  function pullOvertime() {
+    if (!cloudOn()) return Promise.resolve(false);
+    return TQCloud.get('overtime').then(function (r) {
+      if (!r || !Array.isArray(r.data)) return false;
+      if (r.ts <= localStamp('overtime')) return false;
+      localStorage.setItem(OT_KEY, JSON.stringify(r.data));
+      setStamp('overtime', r.ts);
+      otLastSig = JSON.stringify(r.data);
+      return true;
+    }).catch(function () { return false; });
+  }
+  // 宴席排座数据（同源 iframe 写入 localStorage）
+  var SEAT_KEY = 'banquet-seating-project-v1';
+  var seatLastSig = '';
+  function seatSignature() { try { return localStorage.getItem(SEAT_KEY) || ''; } catch (e) { return ''; } }
+  function pushSeating() {
+    if (!cloudOn() || !seatSignature()) return;
+    var data; try { data = JSON.parse(seatSignature()); } catch (e) { return; }
+    var ts = Date.now();
+    TQCloud.set('seating', data, ts).then(function (ok) { if (ok) setStamp('seating', ts); });
+  }
+  function pullSeating() {
+    if (!cloudOn()) return Promise.resolve(false);
+    return TQCloud.get('seating').then(function (r) {
+      if (!r || !r.data || typeof r.data !== 'object') return false;
+      if (r.ts <= localStamp('seating')) return false;
+      localStorage.setItem(SEAT_KEY, JSON.stringify(r.data));
+      setStamp('seating', r.ts);
+      seatLastSig = JSON.stringify(r.data);
+      return true;
+    }).catch(function () { return false; });
+  }
+  function watchLocal() {
+    otLastSig = otSignature();
+    seatLastSig = seatSignature();
+    // 同源 iframe 写入 localStorage 会触发 storage 事件
+    window.addEventListener('storage', function (e) {
+      if (e.key === OT_KEY && e.newValue !== otLastSig) { otLastSig = e.newValue || '[]'; pushOvertime(); }
+      if (e.key === SEAT_KEY && e.newValue !== seatLastSig) { seatLastSig = e.newValue || ''; pushSeating(); }
+    });
+    // 兜底轮询：覆盖 storage 事件某些浏览器差异
+    setInterval(function () {
+      var s = otSignature(); if (s !== otLastSig) { otLastSig = s; pushOvertime(); }
+      var q = seatSignature(); if (q !== seatLastSig) { seatLastSig = q; pushSeating(); }
+    }, 3000);
+  }
+
+  function initCloudSync() {
+    if (!cloudOn()) return;                       // SDK 未就绪 → 纯本地
+    watchLocal();
+    pullCfg().then(function (cfgChanged) {
+      return pullOvertime().then(function (otChanged) {
+        return pullSeating().then(function (seatChanged) {
+          return { changed: cfgChanged || otChanged || seatChanged, ot: otChanged || seatChanged, cfg: cfgChanged };
+        });
+      });
+    }).then(function (res) {
+      if (res.changed) {
+        applyTheme(); renderNav('home'); route('home');
+        // 若工具已打开，重载对应视图让模块读到云端最新数据
+        if (currentFrame && res.ot && currentFrame.getAttribute('data-id') === 'seating') {
+          currentFrame.src = currentFrame.src.split('&sync=')[0] + '&sync=' + Date.now();
+        }
+        if (res.ot) reloadNative('overtime');
+        toast('已从云端同步最新数据');
+      }
+      // 首次使用：本地已有数据但云端为空 → 上传建立副本
+      if (!localStamp('cfg')) { var ts = Date.now(); TQCloud.set('cfg', cfg, ts).then(function (o) { if (o) setStamp('cfg', ts); }); }
+      if (!localStamp('overtime') && JSON.parse(otSignature() || '[]').length) pushOvertime();
+      if (!localStamp('seating') && seatSignature()) pushSeating();
+    }).catch(function () {});
+  }
 
   // ---------- DOM 工具 ----------
   function $(s) { return document.querySelector(s); }
@@ -136,9 +273,38 @@
     window.scrollTo(0, 0);
   }
 
-  // ---------- 内置工具视图（同源 iframe，工作台内切换，无外链、无悬浮遮挡）----------
-  // 工具自身的桌面布局有最小宽度，窄屏时不再裁掉右侧按钮，改为工具区域内部横向滚动
+  // ---------- 内置工具视图 ----------
+  // 原生工具直接跑在工作台里（共用主题/云同步/提示）；宴席排座等编译产物仍用同源 iframe。
   var TOOL_MIN_WIDTH = { seating: 1240 };
+  var NATIVE_SCRIPTS = {
+    overtime: ['vendor/overtime/template.js', 'vendor/overtime/exceljs.min.js', 'vendor/overtime/xlsx.full.min.js', 'vendor/overtime/xlsx.js', 'native/overtime.js'],
+    pdf: ['vendor/pdf/pdf.min.js', 'vendor/pdf/jspdf.umd.min.js', 'vendor/pdf/docx.umd.js', 'vendor/pdf/mammoth.browser.min.js', 'vendor/pdf/pptxgen.bundle.js', 'vendor/pdf/html2canvas.min.js', 'native/pdf.js']
+  };
+  var nativeHosts = {};
+  function loadScript(src) {
+    return new Promise(function (res, rej) {
+      var s = document.createElement('script');
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=13';
+      s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
+      document.head.appendChild(s);
+    });
+  }
+  function loadScripts(seq) {
+    return seq.reduce(function (p, src) { return p.then(function () { return loadScript(src); }); }, Promise.resolve());
+  }
+  function renderNative(id, host) {
+    var api = id === 'overtime' ? window.TQNativeOvertime : window.TQNativePdf;
+    if (!api) return;
+    host.innerHTML = '';
+    api.render(host, {
+      toast: toast,
+      onChange: function () { if (id === 'overtime') pushOvertime(); }
+    });
+  }
+  function reloadNative(id) {
+    var h = nativeHosts[id];
+    if (h && h.classList.contains('on')) renderNative(id, h);
+  }
   function showTool(tool) {
     document.body.classList.add('tool-mode');
     $('#content').hidden = true;
@@ -147,19 +313,42 @@
     $('#toolTitle').textContent = tool.name;
     renderNav('tools');
     var box = $('#toolFrames');
-    var f = box.querySelector('iframe[data-id="' + tool.id + '"]');
-    if (!f) {
-      f = document.createElement('iframe');
-      f.className = 'tool-frame';
-      f.setAttribute('data-id', tool.id);
-      f.setAttribute('title', tool.name);
-      f.setAttribute('allow', 'clipboard-write; fullscreen');
-      f.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=9';
-      if (TOOL_MIN_WIDTH[tool.id]) f.style.minWidth = TOOL_MIN_WIDTH[tool.id] + 'px';
-      box.appendChild(f);
+    var target = null, isNative = tool.type === 'native' && NATIVE_SCRIPTS[tool.native];
+    if (isNative) {
+      target = nativeHosts[tool.id];
+      if (!target) {
+        target = document.createElement('div');
+        target.className = 'tool-native';
+        target.setAttribute('data-id', tool.id);
+        target.setAttribute('data-native', tool.native);
+        box.appendChild(target);
+        nativeHosts[tool.id] = target;
+        var host = target, nid = tool.native;
+        target.innerHTML = '<div class="tool-loading">正在加载' + esc(tool.name) + '…</div>';
+        loadScripts(NATIVE_SCRIPTS[nid]).then(function () {
+          renderNative(nid, host);
+          host.classList.add('loaded');
+          fitToolFrame();
+        }).catch(function (e) {
+          host.innerHTML = '<div class="tool-loading">加载失败：' + esc(e.message) + '<br>请刷新页面重试</div>';
+        });
+      }
+      currentFrame = null;
+    } else {
+      target = box.querySelector('iframe[data-id="' + tool.id + '"]');
+      if (!target) {
+        target = document.createElement('iframe');
+        target.className = 'tool-frame';
+        target.setAttribute('data-id', tool.id);
+        target.setAttribute('title', tool.name);
+        target.setAttribute('allow', 'clipboard-write; fullscreen');
+        target.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=9';
+        if (TOOL_MIN_WIDTH[tool.id]) target.style.minWidth = TOOL_MIN_WIDTH[tool.id] + 'px';
+        box.appendChild(target);
+      }
+      currentFrame = target;
     }
-    $$('#toolFrames iframe').forEach(function (x) { x.classList.toggle('on', x === f); });
-    currentFrame = f;
+    $$('#toolFrames > *').forEach(function (x) { x.classList.toggle('on', x === target); });
     fitToolFrame();
     window.scrollTo(0, 0);
   }
@@ -534,7 +723,7 @@
     html += '<div class="quick-tools">';
     shown.forEach(function (t, i) {
       var tone = ['qi-blue', 'qi-teal', 'qi-amber', 'qi-purple'][i % 4];
-      var iconName = t.id === 'overtime' ? 'clock' : t.id === 'seating' ? 'box' : 'grid';
+      var iconName = t.id === 'overtime' ? 'clock' : t.id === 'seating' ? 'box' : t.id === 'pdf' ? 'note' : 'grid';
       html += '<button class="quick-item tool-entry" data-view="' + esc(t.id) + '">' +
         '<span class="quick-ico ' + tone + '">' + svg(iconName) + '</span>' +
         '<span class="quick-body"><b>' + esc(t.name) + '</b><i>' + esc(t.desc || '') + '</i></span>' +
@@ -862,7 +1051,7 @@
       $$('.tool-edit-item button[data-del]').forEach(function (btn) {
         btn.onclick = function () {
           var i = +btn.getAttribute('data-del');
-          if (i < 2 && (cfg.tools[i].id === 'overtime' || cfg.tools[i].id === 'seating')) { toast('内置功能不能删除'); return; }
+          if (['overtime', 'seating', 'pdf'].indexOf(cfg.tools[i].id) >= 0) { toast('内置功能不能删除'); return; }
           cfg.tools.splice(i, 1); save(); renderTab('tools'); toast('已移除');
         };
       });
@@ -880,34 +1069,19 @@
         };
       };
     } else if (tab === 'data') {
-      b.innerHTML = '<div class="field"><label>备份与迁移</label>' +
-        '<div class="drow"><button class="btn" id="expCfg">导出配置</button><button class="btn" id="impCfg">导入配置</button></div>' +
-        '<input type="file" id="impFile" accept=".json" hidden></div>' +
-        '<div class="field"><label>危险操作</label><button class="btn danger" id="resetCfg" style="width:100%">恢复出厂设置</button></div>' +
-        '<div class="hint">导出的 JSON 含你的主题、工具、待办、便签、网址设置，换电脑导入即可还原。加班统计与排座各自的数据在对应功能里导出，不在这里。</div>';
-      $('#expCfg').onclick = function () {
-        var blob = new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' });
-        var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-        a.download = '统侨科工作台配置_' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
-        toast('配置已导出');
-      };
-      $('#impCfg').onclick = function () { $('#impFile').click(); };
-      $('#impFile').onchange = function () {
-        var f = this.files[0]; if (!f) return;
-        var r = new FileReader();
-        r.onload = function () {
-          try {
-            var obj = JSON.parse(r.result);
-            Object.keys(DEFAULT_CFG).forEach(function (k) { if (obj[k] === undefined) obj[k] = DEFAULT_CFG[k]; });
-            cfg = obj; save(); applyTheme(); route('home'); closeDrawer(); toast('配置已导入');
-          } catch (e) { toast('文件格式不对'); }
-        };
-        r.readAsText(f);
-      };
-      $('#resetCfg').onclick = function () {
-        if (!confirm('确定恢复出厂设置？你的主题、待办、便签、网址设置会被清空，且不可撤销。')) return;
-        cfg = JSON.parse(JSON.stringify(DEFAULT_CFG)); save(); applyTheme(); route('home'); closeDrawer(); toast('已恢复默认');
-      };
+      // v10：整站备份取代零散的导出/导入；代码 + 数据 + 云端快照一次打包
+      b.innerHTML = '<div id="backupHost"></div>';
+      if (window.TQBackup) {
+        window.TQBackup.render($('#backupHost'), {
+          toast: toast,
+          onReset: function () {
+            if (!confirm('确定恢复出厂设置？主题、待办、便签、网址与通讯录会被清空，且不可撤销。加班与排座数据不受影响。')) return;
+            cfg = JSON.parse(JSON.stringify(DEFAULT_CFG)); save(); applyTheme(); route('home'); closeDrawer(); toast('已恢复默认');
+          }
+        });
+      } else {
+        b.innerHTML = '<div class="hint">备份组件未加载，请刷新页面重试。</div>';
+      }
     }
   }
 
@@ -917,4 +1091,6 @@
   route('home');
   $('#btnTheme').onclick = function () { openDrawer('theme'); };
   $('#btnCustom').onclick = function () { openDrawer('basic'); };
+  // 云服务异步同步（不影响首屏）：本地先渲染，云端数据到达后再增量更新
+  initCloudSync();
 })();
