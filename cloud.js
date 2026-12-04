@@ -31,7 +31,11 @@
 
   var TABLE = 'workbench_state';
 
-  function isReady() { return ready; }
+  function isReady() {
+    // 测试开关：验证脚本注入 window.__TQ_NO_CLOUD__=true 时禁用云同步，避免测试数据污染真实云端
+    if (window.__TQ_NO_CLOUD__) return false;
+    return ready;
+  }
 
   // 读取一个 slot，返回 { data, ts } 或 null；任何失败返回 null（调用方据此走本地）
   function get(slot) {
