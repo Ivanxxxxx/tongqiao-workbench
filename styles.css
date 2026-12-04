@@ -975,6 +975,36 @@ body.tool-mode .wrap{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
   .ot-settle .slops{margin-left:0;width:100%}
   .ot-settle .slops .ot-btn{flex:1;min-width:0}
 }
+/* ===== 首页加班结算卡（v12，按月）===== */
+.otsettle-card{margin-bottom:var(--sec-gap,16px)}
+.otsettle-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 14px}
+.otsettle-nav{display:flex;align-items:center;gap:6px}
+.otsettle-nav button{min-width:36px;height:36px;padding:0 10px;border:var(--border-w) solid var(--line);border-radius:var(--radius-s);background:var(--bg-soft,#fff);color:var(--ink);font-size:15px;cursor:pointer}
+.otsettle-nav button:hover{border-color:var(--brand);color:var(--brand)}
+.otsettle-nav input[type=month]{height:36px;padding:0 10px;border:var(--border-w) solid var(--line);border-radius:var(--radius-s);background:var(--bg,#fff);color:var(--ink);font-size:14px;font-family:inherit}
+.otsettle-nav .cal-today{font-size:12px;padding:0 12px;color:var(--brand)}
+.otcard-btn{margin-left:auto;min-height:38px;padding:0 18px;border:none;border-radius:var(--btn-radius,var(--radius-s));background:var(--brand);color:var(--brand-fg,#fff);font-size:13px;font-weight:600;cursor:pointer;transition:filter .15s}
+.otcard-btn:hover{filter:brightness(.95)}
+.otcard-btn.ghost{background:var(--bg-soft,#fff);color:var(--muted);border:var(--border-w) solid var(--line)}
+.otcard-btn:disabled{opacity:.5;cursor:not-allowed}
+.otsettle-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.otcs{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:14px 8px;background:var(--bg-soft,#faf9f7);border:var(--border-w) solid var(--line);border-radius:var(--radius-s)}
+.otcs b{font-family:var(--font-h);font-size:22px;color:var(--ink);line-height:1.1}
+.otcs i{font-style:normal;font-size:11px;color:var(--muted)}
+.otcs.ok b{color:var(--mint,#2e966e)}
+.otcs.no b{color:var(--amber,#c97c2e)}
+.otsettle-hint{margin-top:10px;font-size:11px;color:var(--muted);line-height:1.6}
+.ot-settle-sum.month .slict b.ok{color:var(--mint,#2e966e)}
+.ot-settle-sum.month .slict b.no{color:var(--amber,#c97c2e)}
+.ot-settle-hint{margin-top:8px;font-size:11px;color:var(--muted)}
+@media (max-width:560px){
+  .otsettle-top{gap:8px}
+  .otcard-btn{margin-left:0;width:100%}
+  .otsettle-stats{grid-template-columns:repeat(2,1fr);gap:8px}
+  .otcs{padding:12px 6px}
+  .otcs b{font-size:19px}
+  .otsettle-nav input[type=month]{flex:1;min-width:0}
+}
 /* 横屏矮视口：工具 iframe 不再强制 640px 高，改铺满可用高度 */
 @media (max-height:520px) and (orientation:landscape){
   .tool-frame{min-height:0!important}
