@@ -312,8 +312,12 @@ h1,h2,h3,h4,.stat-num b,.cal-sum b,.rdate b,.why-num{
 
 /* ===== 内置工具视图（工作台内运行，不跳外链、不悬浮遮挡）===== */
 .tool-view[hidden],.content[hidden]{display:none!important}
-body.tool-mode .wrap{max-width:none;padding:12px 18px 14px}
-body.tool-mode .crumb{margin-bottom:10px}
+/* 工具模式：全屏专注，隐藏工作台顶部导航、面包屑与页脚说明，只留一个返回按钮 */
+body.tool-mode .topbar{display:none}
+body.tool-mode .wrap{max-width:none;padding:14px 18px 14px}
+body.tool-mode .crumb{display:none}
+body.tool-mode .tool-title{display:none}
+body.tool-mode .tool-head{margin-bottom:8px}
 body.tool-mode .foot-note{display:none}
 .tool-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
 .tool-back{
