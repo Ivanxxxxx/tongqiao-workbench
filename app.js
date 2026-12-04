@@ -157,7 +157,7 @@
       f.setAttribute('data-id', tool.id);
       f.setAttribute('title', tool.name);
       f.setAttribute('allow', 'clipboard-write; fullscreen');
-      f.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=8';
+      f.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=9';
       if (TOOL_MIN_WIDTH[tool.id]) f.style.minWidth = TOOL_MIN_WIDTH[tool.id] + 'px';
       box.appendChild(f);
     }
@@ -175,8 +175,8 @@
   function fitToolFrame() {
     if (!currentFrame || !currentFrame.classList.contains('on')) return;
     var top = currentFrame.getBoundingClientRect().top;
-    // 最小 700px：小屏/低分辨率下不再把工具压扁，改为让工作台页面可以向下滚动看完整内容
-    currentFrame.style.height = Math.max(700, window.innerHeight - top - 16) + 'px';
+    // 工具模式下顶部导航已隐藏，iframe 直接铺满剩余视口；最低 640px 保证可用，超出时工具内部自行滚动
+    currentFrame.style.height = Math.max(640, window.innerHeight - top - 16) + 'px';
   }
   window.addEventListener('resize', function () { setTimeout(fitToolFrame, 60); });
   if ($('#toolBack')) $('#toolBack').onclick = function () { route('tools'); };
