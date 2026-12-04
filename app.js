@@ -333,7 +333,7 @@
   function loadScript(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=18';
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=19';
       s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
       document.head.appendChild(s);
     });
@@ -391,7 +391,7 @@
         target.setAttribute('data-id', tool.id);
         target.setAttribute('title', tool.name);
         target.setAttribute('allow', 'clipboard-write; fullscreen');
-        target.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=12';
+        target.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=13';
         target.addEventListener('load', function () { setTimeout(pushThemeToTools, 120); });
         // 窄屏不再强制最小宽度（工具自身已做手机/平板适配），否则手机页面会被撑出横向滚动
         if (TOOL_MIN_WIDTH[tool.id] && window.innerWidth >= TOOL_MIN_WIDTH[tool.id]) {
