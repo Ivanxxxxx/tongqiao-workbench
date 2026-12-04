@@ -5,6 +5,32 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#faf9f5" />
     <title>宴席排座 · 可视化座位编排工具</title>
+    <script>
+      /* 画布滚轮缩放时阻止页面滚动。
+         React 在 document 上注册的 wheel 监听是 passive 的，组件 onWheel 里的 preventDefault() 会被静默忽略，
+         结果滚轮既缩放又滚动页面（滚到边界还会链式带动外层工作台）。这里用非 passive 的原生监听补上。
+         只阻断默认滚动，不阻止事件传播，应用自身的缩放逻辑照常执行。 */
+      (function () {
+        var opts = false;
+        try {
+          var probe = Object.defineProperty({}, 'passive', {
+            get: function () { opts = { passive: false }; return false; }
+          });
+          window.addEventListener('tq:probe', null, probe);
+          window.removeEventListener('tq:probe', null, probe);
+        } catch (e) { opts = false; }
+        function inCanvas(el) {
+          while (el && el.nodeType === 1) {
+            if (el.getAttribute('data-canvas') !== null) return true;
+            el = el.parentNode;
+          }
+          return false;
+        }
+        document.addEventListener('wheel', function (e) {
+          if (inCanvas(e.target)) e.preventDefault();
+        }, opts);
+      })();
+    </script>
     <script type="module" crossorigin src="./assets/index-CswYYwQg.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-DzGZTwiA.css">
   </head>
