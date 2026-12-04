@@ -112,7 +112,6 @@
     };
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">' + (P[name] || P.grid) + '</svg>';
   }
-  function setCrumb(name) { $('#crumb').innerHTML = '工作区 / <b>' + esc(name) + '</b>'; }
 
   // ---------- 路由 ----------
   var currentFrame = null;
@@ -122,16 +121,15 @@
     if (tool) { showTool(tool); return; }   // 内置工具：工作台内部运行
     hideTool();
     if (view === 'home') {
-      renderNav('home'); setCrumb('首页'); renderHome();
+      renderNav('home'); renderHome();
     } else if (view === 'tools') {
-      renderNav('tools'); setCrumb('工具'); renderTools();
+      renderNav('tools'); renderTools();
     } else if (view === 'calendar') {
-      renderNav(view); setCrumb('工作日历'); renderCalendar();
+      renderNav(view); renderCalendar();
     } else if (view === 'contacts') {
-      renderNav(view); setCrumb('通讯录'); renderContacts();
+      renderNav(view); renderContacts();
     } else if (view === 'todo' || view === 'links' || view === 'note') {
       renderNav(view);
-      setCrumb({ todo: '待办清单', links: '常用网址', note: '便签' }[view]);
       renderWidget(view);
     }
     $('#content').scrollTop = 0;
@@ -148,7 +146,6 @@
     tv.hidden = false;
     $('#toolTitle').textContent = tool.name;
     renderNav('tools');
-    setCrumb(tool.name);
     var box = $('#toolFrames');
     var f = box.querySelector('iframe[data-id="' + tool.id + '"]');
     if (!f) {
