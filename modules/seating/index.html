@@ -42,11 +42,24 @@
       body {
         overscroll-behavior: none;
       }
-      [aria-roledescription='draggable'] {
+      /* 长按不许选中文字：触屏上手指按住 500ms 浏览器就开始选文本、弹放大镜/复制菜单，
+         把拖拽手势抢走。整个应用禁选，只放行输入框（编辑姓名、桌名、人数要能选中改字）。 */
+      body,
+      body * {
         -webkit-user-select: none;
+        -moz-user-select: none;
         user-select: none;
         -webkit-touch-callout: none;
         -webkit-tap-highlight-color: transparent;
+      }
+      input,
+      textarea,
+      [contenteditable='true'],
+      [contenteditable=''] {
+        -webkit-user-select: text;
+        -moz-user-select: text;
+        user-select: text;
+        -webkit-touch-callout: default;
       }
       html.tq-dragging [aria-roledescription='draggable'] {
         cursor: grabbing;
@@ -482,6 +495,28 @@
             e.preventDefault();
           }
         }, true);
+
+        // 长按选文本 / 拖选 / 原生拖图：全部挡掉，否则触屏上手指按住就开始选字，把拖拽抢走
+        document.addEventListener('selectstart', function (e) {
+          var t = e.target;
+          if (!t || !t.closest) return;
+          if (t.closest('input, textarea, [contenteditable="true"]')) return;   // 输入框放行
+          e.preventDefault();
+        }, true);
+        document.addEventListener('dragstart', function (e) {
+          var t = e.target;
+          if (t && t.closest && t.closest('input, textarea')) return;
+          e.preventDefault();
+        }, true);
+        // 触屏按住时把选区清掉（有的机型 user-select:none 之外仍会留一段高亮）
+        document.addEventListener('selectionchange', function () {
+          var sel = window.getSelection && window.getSelection();
+          if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+          var node = sel.anchorNode;
+          var el = node && (node.nodeType === 1 ? node : node.parentElement);
+          if (el && el.closest && el.closest('input, textarea, [contenteditable="true"]')) return;
+          sel.removeAllRanges();
+        });
 
         // 安卓 / 鸿蒙长按会弹系统菜单，这里挡掉；桌面右键（button=2）照旧放行，右键设主位不受影响
         document.addEventListener('contextmenu', function (e) {
