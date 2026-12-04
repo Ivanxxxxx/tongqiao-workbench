@@ -100,7 +100,8 @@
         '<div class="ot-head"><h3>Excel 导入 / 导出</h3><span class="ot-sub">按统侨模板</span></div>' +
         '<p class="ot-note">导出生成含「公示表 + 发放表」的 Excel；导入可识别统侨模板中的公示表，按人按月覆盖更新，不影响其他人数据。</p>' +
         '<div class="ot-actions"><button class="ot-btn primary" id="btnExport">导出本月 Excel</button><button class="ot-btn ghost" id="btnImport">导入 Excel</button>' +
-        '<button class="ot-btn danger sm" id="btnClearAll">清空全部</button><input type="file" id="fileImport" hidden accept=".xls,.xlsx"></div>' +
+        '<button class="ot-btn danger sm" id="btnClearAll">清空全部</button><input type="file" id="fileImport" hidden accept=".xls,.xlsx">' +
+        '<span class="bk-tip" id="otExportTip"></span></div>' +
         '<div class="ot-rule"><b>补贴口径</b>：工作日 15 元/h（当日封顶 80）；双休日 20 元/h（封顶 160）；法定节假日 30 元/h（封顶 240）。不满 1 小时不计，满 1 小时后按整小时向上取整。</div>' +
       '</section>' +
       '</div>';
@@ -202,12 +203,19 @@
     if (!list.length) { toast('本月暂无记录，无法导出'); return; }
     if (!G || !window.TQ_TEMPLATE_B64) { alert('模板未加载，请刷新页面后重试'); return; }
     var y = +settings.month.split('-')[0], mo = +settings.month.split('-')[1], today = todayCN();
-    try {
-      var res = G.fillTemplate({ year: y, month: mo, unit: settings.unit, pubStart: today, pubEnd: today, makeDate: today, timeStr: today }, list, b64ToBuf(window.TQ_TEMPLATE_B64));
-      G.downloadXlsx(res.buf, '统侨加班_' + y + '-' + pad(mo) + '月_公示表+发放表.xlsx');
-      toast('已导出 ' + y + '年' + mo + '月表格（补贴合计 ' + res.subT + ' 元）');
-    } catch (err) { alert('导出失败：' + (err && err.message ? err.message : err)); }
+    // 关键：fillTemplate 是 async，必须 await 后再取 buf，否则下载到的是空表格
+    status('正在生成 Excel，请稍候…');
+    G.fillTemplate({ year: y, month: mo, unit: settings.unit, pubStart: today, pubEnd: today, makeDate: today, timeStr: today }, list, b64ToBuf(window.TQ_TEMPLATE_B64))
+      .then(function (res) {
+        G.downloadXlsx(res.buf, '统侨加班_' + y + '-' + pad(mo) + '月_公示表+发放表.xlsx');
+        toast('已导出 ' + y + '年' + mo + '月表格（补贴合计 ' + res.subT + ' 元）');
+        status('');
+      }).catch(function (err) {
+        status('导出失败：' + (err && err.message ? err.message : err));
+        alert('导出失败：' + (err && err.message ? err.message : err));
+      });
   }
+  function status(msg) { var s = $('otExportTip'); if (s) s.textContent = msg || ''; }
   function excelDate(v) {
     if (v == null || v === '') return '';
     if (v instanceof Date) return v.getFullYear() + '-' + pad(v.getMonth() + 1) + '-' + pad(v.getDate());
