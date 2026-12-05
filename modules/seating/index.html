@@ -1666,6 +1666,128 @@
         else boot();
       })();
     </script>
+
+    <script src="./doc-text.js?v=1"></script>
+    <script>
+      /* ===== 上传名单：支持 .doc / .wps / .rtf（含伪装成 .doc 的 HTML、纯文本） =====
+         应用原生只吃 .docx / .xlsx / .xls / .csv / .txt，.doc 和 .wps 是 OLE 复合文档，
+         会被丢进表格解析分支直接失败。这里在事件捕获阶段把文件接下来：
+           · 其实是 zip 的（新版 WPS 存的 .wps）→ 换个 .docx 后缀交回给应用自己解
+           · 真 OLE 的 → 解析出纯文本 → 造一个 .txt 交回给应用
+         应用的解析逻辑和 UI 一行都没动。 */
+      (function () {
+        var ACCEPT = '.docx,.doc,.wps,.rtf,.xlsx,.xls,.csv,.txt';
+        var OURS = /\.(doc|wps|wpt|dot|rtf)$/i;
+
+        function toast(msg) {
+          if (!msg) return;
+          var t = document.createElement('div');
+          t.className = 'tq-toast';
+          t.textContent = msg;
+          document.body.appendChild(t);
+          setTimeout(function () { t.classList.add('out'); }, 1700);
+          setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 2150);
+        }
+
+        function countPeople() {
+          var a = document.querySelector('.app-shell > div.min-h-0.flex-1 > aside') || document.querySelector('aside');
+          return a ? a.querySelectorAll('[aria-roledescription="draggable"]').length : 0;
+        }
+
+        /* 让文件选择器放行 .doc / .wps —— 不改 accept 的话手机上根本选不到这些文件。
+           页面上还有「导入方案 .json」「素材图片 image/*」「平面图识别」三个入口，
+           它们一个字都不能动，否则用户连文件都选不到。 */
+        function scan() {
+          var list = document.querySelectorAll('input[type=file]');
+          for (var i = 0; i < list.length; i++) {
+            var inp = list[i];
+            var cur = (inp.getAttribute('accept') || '').toLowerCase();
+            if (cur === ACCEPT) continue;
+            if (!/docx|txt|csv/.test(cur)) continue;      // 只认名单上传入口
+            inp.setAttribute('accept', ACCEPT);
+          }
+        }
+        function boot() {
+          scan();
+          new MutationObserver(scan).observe(document.documentElement, {
+            childList: true, subtree: true, attributes: true, attributeFilter: ['accept']
+          });
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+        else boot();
+
+        function readBuf(file) {
+          if (file.arrayBuffer) return file.arrayBuffer();
+          return new Promise(function (res, rej) {
+            var fr = new FileReader();
+            fr.onload = function () { res(fr.result); };
+            fr.onerror = function () { rej(new Error('文件读取失败')); };
+            fr.readAsArrayBuffer(file);
+          });
+        }
+
+        function setFiles(inp, file) {
+          try {
+            var dt = new DataTransfer();
+            dt.items.add(file);
+            inp.files = dt.files;
+            if (inp.files && inp.files.length) return true;
+          } catch (e) { /* 老浏览器 */ }
+          try {
+            Object.defineProperty(inp, 'files', { value: [file], configurable: true });
+            return true;
+          } catch (e) { return false; }
+        }
+
+        document.addEventListener('change', function (e) {
+          var inp = e.target;
+          if (!inp || inp.type !== 'file' || !inp.files || !inp.files.length) return;
+          var file = inp.files[0];
+          var name = String(file.name || '');
+          if (!OURS.test(name)) return;                       // 剩下的交给应用原生逻辑
+
+          e.preventDefault();
+          e.stopImmediatePropagation();                        // 别让它掉进表格解析
+
+          if (!window.TQDocText) { toast('文档解析组件没加载，请刷新页面'); return; }
+
+          var base = name.replace(/\.[^.]+$/, '');
+          var before = countPeople();
+          toast('正在读取 ' + name + '…');
+
+          readBuf(file).then(function (ab) {
+            var buf = new Uint8Array(ab);
+            var res;
+            try {
+              res = window.TQDocText.extract(buf);
+            } catch (err) {
+              toast('读不出来：' + ((err && err.message) || '格式不支持'));
+              return;
+            }
+
+            var out;
+            if (res.kind === 'docx') {
+              // 新版 WPS 的 .wps 其实就是 docx 压缩包，改个后缀就行
+              out = new File([buf], base + '.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+            } else {
+              var text = res.text || '';
+              if (text.replace(/\s/g, '').length < 2) { toast('这个文档里没读到文字'); return; }
+              out = new File([text], base + '.txt', { type: 'text/plain' });
+            }
+
+            try { inp.value = ''; } catch (err) { /* 清掉旧值，否则 React 会认为值没变而跳过 */ }
+            if (!setFiles(inp, out)) { toast('这个浏览器不支持这种导入方式'); return; }
+            inp.dispatchEvent(new Event('change', { bubbles: true }));
+
+            setTimeout(function () {
+              var diff = countPeople() - before;
+              if (diff > 0) return;      // 应用自己会提示「已导入 N 人」，别叠两条
+              toast('没从这份文档里认出姓名，检查是否有「几号桌（几人）」或「姓名 职务 单位」格式');
+            }, 900);
+          }).catch(function () { toast('文件读取失败'); });
+        }, true);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
