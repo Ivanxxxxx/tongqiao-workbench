@@ -34,10 +34,14 @@
     <link rel="stylesheet" crossorigin href="./assets/index-DzGZTwiA.css">
     <style id="tq-theme-bridge"></style>
     <style id="tq-touch-css">
-      /* ===== 触屏 / 窄屏适配（工作台注入，不改 React 产物） =====
-         原应用是纯桌面布局：名单面板写死 268px、顶栏内容总宽约 1000px，
-         在平板（800pt）和手机（390pt）上要么按钮被裁、要么画布只剩一百多像素。
-         这里只做“外层重排”，画布内部逻辑一行不动。 */
+      /* ===== 触屏 / 移动端 App 外壳（工作台注入，不改 React 逻辑） =====
+         原应用是纯桌面布局：名单面板写死 268px、顶栏内容总宽约 1000px、画布 1600×1000。
+         手机竖屏只剩一条缝、横屏名单被压成 40px 高（还不能滚），所以这里重排外层两层：
+           1) 基础触屏规则：禁选文本 / 幽灵牌跟手 / 点选落座 / 提示条
+           2) App 外壳：竖屏＝整屏画布 + 底部标签栏 + 名单底部抽屉；横屏＝画布 + 左侧名单抽屉
+         画布内部的平移/缩放/落座逻辑一行不动。 */
+
+      /* ---------- 1. 基础 ---------- */
       html,
       body {
         overscroll-behavior: none;
@@ -86,92 +90,8 @@
           flex: 0 0 auto;
         }
       }
-      /* 平板：名单面板收窄，把宽度让给画布
-         —— 但应用自己「收起名单」后会把 aside 换成 w-12(48px)，这里必须让位，
-         否则点收起没反应（之前平板上就是这个毛病）。 */
-      @media (max-width: 900px) {
-        .app-shell > div.flex.min-h-0.flex-1 > aside:not(.w-12) {
-          width: 226px;
-          flex: 0 0 226px;
-        }
-        .app-shell > div.flex.min-h-0.flex-1 > aside.w-12 {
-          width: 48px;
-          flex: 0 0 48px;
-        }
-      }
-      /* 手机竖屏：名单面板改为底部抽屉，画布独占整宽 */
-      @media (max-width: 640px) and (orientation: portrait) {
-        .app-shell > div.flex.min-h-0.flex-1 > aside {
-          position: fixed;
-          left: 0;
-          right: 0;
-          top: auto;
-          bottom: 0;
-          width: auto;
-          height: 44vh;
-          max-height: 72vh;
-          z-index: 45;
-          border-right: 0;
-          border-top: 1px solid var(--line-strong, #d6d3d1);
-          border-radius: 16px 16px 0 0;
-          box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.16);
-          transform: translateY(100%);
-          transition: transform 0.24s ease;
-          padding-bottom: calc(6px + env(safe-area-inset-bottom));
-        }
-        .app-shell > div.flex.min-h-0.flex-1 > aside::before {
-          content: '';
-          display: block;
-          flex: 0 0 auto;
-          width: 42px;
-          height: 4px;
-          margin: 7px auto 1px;
-          border-radius: 2px;
-          background: var(--line-strong, #d6d3d1);
-        }
-        html.tq-sheet-open .app-shell > div.flex.min-h-0.flex-1 > aside {
-          transform: translateY(0);
-        }
-        html.tq-sheet-open .tq-sheet-btn {
-          /* 抽屉打开时按钮挪到抽屉上沿，别压住抽屉底部的“清空名单” */
-          bottom: calc(44vh + 10px);
-          background: var(--accent, #b04a3a);
-          border-color: var(--accent, #b04a3a);
-          color: #fff;
-        }
-      }
-      .tq-sheet-btn {
-        display: none;
-        position: fixed;
-        left: 12px;
-        /* 抬到缩放条上方，否则 390 宽下和“适应/100%”那排按钮叠在一起点不到 */
-        bottom: calc(58px + env(safe-area-inset-bottom));
-        z-index: 46;
-        align-items: center;
-        gap: 6px;
-        height: 40px;
-        padding: 0 15px;
-        border: 1px solid var(--line-strong, #d6d3d1);
-        border-radius: 999px;
-        background: var(--surface, #fff);
-        color: var(--ink, #1c1917);
-        font-size: 12.5px;
-        font-weight: 600;
-        font-family: inherit;
-        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
-        cursor: pointer;
-        transition: bottom 0.24s ease, background 0.15s, border-color 0.15s, color 0.15s;
-      }
-      .tq-sheet-btn b {
-        font-weight: 700;
-      }
-      /* 只在手机竖屏露出来（写在基础规则之后，否则会被 display:none 覆盖） */
-      @media (max-width: 640px) and (orientation: portrait) {
-        .tq-sheet-btn {
-          display: inline-flex;
-        }
-      }
-      /* ===== 拖拽跟手 ===== */
+
+      /* ---------- 2. 拖拽幽灵牌 / 点选落座 / 提示 ---------- */
       .tq-ghost {
         position: fixed !important;
         left: 0;
@@ -191,7 +111,6 @@
         outline-offset: 3px;
         border-radius: 8px;
       }
-      /* ===== 点选落座 ===== */
       .tq-picked {
         outline: 2px solid var(--accent, #b04a3a) !important;
         outline-offset: 1px;
@@ -207,7 +126,7 @@
       .tq-pick-hint {
         position: fixed;
         left: 50%;
-        bottom: calc(20px + env(safe-area-inset-bottom));
+        bottom: calc(20px + env(safe-area-inset-bottom, 0px));
         z-index: 9999;
         display: flex;
         align-items: center;
@@ -240,7 +159,7 @@
       .tq-toast {
         position: fixed;
         left: 50%;
-        bottom: calc(20px + env(safe-area-inset-bottom));
+        bottom: calc(20px + env(safe-area-inset-bottom, 0px));
         z-index: 9999;
         transform: translateX(-50%);
         padding: 9px 16px;
@@ -257,11 +176,426 @@
         opacity: 0;
         transform: translateX(-50%) translateY(8px);
       }
-      /* ===== 折叠顶部工具栏 ===== */
+
+      /* ---------- 3. 平板：名单收窄，把宽度让给画布 ----------
+         应用自己「收起名单」会把 aside 换成 w-12(48px)，这里必须让位，否则点收起没反应。 */
+      html.tq-t .app-shell > div.min-h-0.flex-1 > aside:not(.w-12) {
+        width: 240px;
+        flex: 0 0 240px;
+      }
+      html.tq-t .app-shell > div.min-h-0.flex-1 > aside.w-12 {
+        width: 48px;
+        flex: 0 0 48px;
+      }
+
+      /* ---------- 4. 手机 App 外壳 ---------- */
+      html.tq-m {
+        --tq-tab: 56px;
+        --tq-safe: env(safe-area-inset-bottom, 0px);
+        --tq-zone: calc(var(--tq-tab) + var(--tq-safe));
+      }
+      html.tq-m,
+      html.tq-m body {
+        height: 100%;
+        overflow: hidden;
+      }
+      html.tq-m #root {
+        height: 100%;
+      }
+      /* 应用占满「标签栏以上」的区域：画布再也不会被按钮压住 */
+      html.tq-m .app-shell {
+        position: fixed !important;
+        left: 0;
+        right: 0;
+        top: 0;
+        bottom: var(--tq-zone);
+        height: auto !important;
+        min-height: 0 !important;
+      }
+      /* 原顶栏：手机默认收起（改成底部「工具」标签随时调出） */
+      html.tq-m .app-shell > header {
+        display: none;
+      }
+      html.tq-m.tq-hdron .app-shell > header {
+        display: block;
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.14);
+        z-index: 55;
+      }
+      html.tq-m.tq-hdron .app-shell > header > div:first-child,
+      html.tq-m.tq-hdron .app-shell > header > div:last-child {
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+      }
+      html.tq-m.tq-hdron .app-shell > header > div::-webkit-scrollbar {
+        display: none;
+      }
+      /* 画布信息条：42px → 30px，字缩小，只留「方案 / 桌 / 座 / 未就座」 */
+      html.tq-m .tq-strip {
+        height: 30px !important;
+        border-bottom: 1px solid var(--line, #e8e3d9);
+      }
+      html.tq-m .tq-strip > div {
+        height: 30px !important;
+        padding-left: 10px !important;
+        padding-right: 10px !important;
+        gap: 8px !important;
+      }
+      html.tq-m .tq-strip span {
+        font-size: 10.5px !important;
+      }
+      html.tq-m .tq-strip span.chip {
+        display: none !important;
+      }
+      html.tq-m [data-canvas] {
+        touch-action: none; /* 自己接管捏合缩放，别让浏览器缩放整页 */
+      }
+      /* 原右下角缩放条：手机上换成我们自己的迷你缩放胶囊 */
+      html.tq-m .dock {
+        display: none !important;
+      }
+      html.tq-m [data-canvas] > div[data-edit-only] {
+        bottom: 10px !important;
+        left: 10px !important;
+      }
+      html.tq-m [data-canvas] > div[data-edit-only] > div {
+        padding: 5px 9px !important;
+        font-size: 10px !important;
+        border-radius: 8px !important;
+        background: var(--surface, #fff) !important;
+      }
+      html.tq-m [data-canvas] > div[data-edit-only] > button {
+        display: none !important;
+      }
+      html.tq-m .tq-fold-bar {
+        display: none !important;
+      }
+
+      /* 底部标签栏 */
+      .tq-tabbar {
+        display: none;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 72;
+        height: var(--tq-zone, 56px);
+        padding: 0 4px var(--tq-safe, 0px);
+        box-sizing: border-box;
+        background: var(--surface, #fff);
+        border-top: 1px solid var(--line, #e8e3d9);
+        box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.06);
+      }
+      html.tq-m .tq-tabbar {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        align-items: stretch;
+      }
+      .tq-tab {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-width: 0;
+        border: 0;
+        background: none;
+        color: var(--ink-3, #918a7e);
+        font-family: inherit;
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: 0.01em;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+        transition: color 0.15s, transform 0.12s;
+      }
+      .tq-tab svg {
+        width: 19px;
+        height: 19px;
+        flex: 0 0 auto;
+      }
+      .tq-tab:active {
+        transform: scale(0.94);
+      }
+      .tq-tab.on {
+        color: var(--accent, #b04a3a);
+      }
+      .tq-tab .tq-dot {
+        position: absolute;
+        top: 5px;
+        left: 50%;
+        margin-left: 3px;
+        min-width: 16px;
+        height: 16px;
+        padding: 0 4px;
+        box-sizing: border-box;
+        border-radius: 8px;
+        background: var(--accent, #b04a3a);
+        color: #fff;
+        font-size: 9.5px;
+        font-weight: 700;
+        line-height: 16px;
+        text-align: center;
+        box-shadow: 0 0 0 2px var(--surface, #fff);
+      }
+      .tq-tab .tq-dot[hidden] {
+        display: none;
+      }
+
+      /* 迷你缩放胶囊 */
+      .tq-zoom {
+        display: none;
+        position: fixed;
+        right: 12px;
+        bottom: calc(var(--tq-zone, 56px) + 10px);
+        z-index: 65;
+        align-items: center;
+        height: 34px;
+        border: 1px solid var(--line-strong, #d7d0c2);
+        border-radius: 999px;
+        background: var(--surface, #fff);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.13);
+        overflow: hidden;
+      }
+      html.tq-m .tq-zoom {
+        display: flex;
+      }
+      .tq-zoom button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 34px;
+        height: 32px;
+        border: 0;
+        background: none;
+        color: var(--ink-2, #575146);
+        cursor: pointer;
+      }
+      .tq-zoom button:active {
+        background: var(--surface-2, #fbfaf6);
+      }
+      .tq-zoom button svg {
+        width: 14px;
+        height: 14px;
+      }
+      /* 底部「工具」面板：把原顶栏那一堆桌面按钮收成 App 式的方格按钮 */
+      .tq-tools {
+        display: none;
+        position: fixed;
+        left: 8px;
+        right: 8px;
+        bottom: calc(var(--tq-zone, 56px) + 8px);
+        z-index: 71;
+        max-height: 62vh;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        padding: 10px 10px 12px;
+        box-sizing: border-box;
+        background: var(--surface, #fff);
+        border: 1px solid var(--line-strong, #d7d0c2);
+        border-radius: 18px;
+        box-shadow: 0 18px 44px rgba(0, 0, 0, 0.24);
+        transform: translateY(14px);
+        opacity: 0;
+        pointer-events: none;
+        transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s;
+      }
+      html.tq-m .tq-tools {
+        display: block;
+      }
+      html.tq-tools-open .tq-tools {
+        transform: none;
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .tq-tools .tq-tools-hd {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 2px 2px 9px;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--ink, #1f1c18);
+      }
+      .tq-tools .tq-tools-hd button {
+        border: 0;
+        background: none;
+        color: var(--ink-3, #918a7e);
+        font-family: inherit;
+        font-size: 11.5px;
+        padding: 4px 8px;
+      }
+      .tq-tools .tq-tools-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+      }
+      .tq-tools .tq-tools-grid button {
+        height: 42px;
+        border: 1px solid var(--line, #e8e3d9);
+        border-radius: 11px;
+        background: var(--surface-2, #fbfaf6);
+        color: var(--ink, #1f1c18);
+        font-family: inherit;
+        font-size: 11.5px;
+        font-weight: 600;
+        line-height: 1.1;
+        cursor: pointer;
+        transition: background 0.15s, border-color 0.15s, color 0.15s;
+      }
+      .tq-tools .tq-tools-grid button:active {
+        background: var(--accent-soft, #f8ece6);
+        border-color: var(--accent, #c2623f);
+        color: var(--accent, #c2623f);
+      }
+      .tq-tools .tq-tools-grid button.wide {
+        grid-column: 1 / -1;
+        height: 40px;
+        background: var(--surface, #fff);
+        border-style: dashed;
+        color: var(--ink-2, #575146);
+      }
+      html.tq-tools-open .tq-zoom,
+      html.tq-tools-open .tq-fold-bar {
+        display: none !important;
+      }
+
+      /* 抽屉打开时收起缩放胶囊，别压在「清空名单」上抢点击 */
+      html.tq-sheet-open .tq-zoom {
+        display: none !important;
+      }
+      .tq-zoom span {
+        min-width: 42px;
+        text-align: center;
+        font-size: 11px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: var(--ink-2, #575146);
+      }
+
+      /* 名单面板：竖屏＝底部抽屉，横屏＝左侧抽屉；两种都不再挤压画布 */
+      html.tq-m .app-shell > div.min-h-0.flex-1 > aside {
+        position: fixed;
+        z-index: 68;
+        width: auto !important;
+        max-width: none !important;
+        margin: 0 !important;
+        border: 0 !important;
+        background: var(--surface-2, #fbfaf6);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        box-shadow: 0 -14px 34px rgba(0, 0, 0, 0.18);
+        transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      html.tq-m:not(.tq-land) .app-shell > div.min-h-0.flex-1 > aside {
+        left: 0;
+        right: 0;
+        top: auto;
+        bottom: var(--tq-zone);
+        height: 70vh;
+        max-height: 640px;
+        border-top: 1px solid var(--line-strong, #d7d0c2) !important;
+        border-radius: 18px 18px 0 0;
+        transform: translateY(calc(100% + 40px));
+      }
+      /* 抽屉顶端抓手 */
+      html.tq-m:not(.tq-land) .app-shell > div.min-h-0.flex-1 > aside::before {
+        content: '';
+        flex: 0 0 auto;
+        width: 40px;
+        height: 4px;
+        margin: 7px auto 0;
+        border-radius: 2px;
+        background: var(--line-strong, #d7d0c2);
+      }
+      html.tq-m.tq-sheet-open:not(.tq-land) .app-shell > div.min-h-0.flex-1 > aside {
+        transform: translateY(0);
+      }
+      /* 横屏：左侧抽屉，全高，画布始终是整宽 */
+      html.tq-m.tq-land .app-shell > div.min-h-0.flex-1 > aside {
+        left: 0;
+        top: 0;
+        bottom: var(--tq-zone);
+        right: auto;
+        width: 400px !important;
+        max-width: 62vw !important;
+        height: auto;
+        border-right: 1px solid var(--line-strong, #d7d0c2) !important;
+        border-radius: 0;
+        box-shadow: 14px 0 34px rgba(0, 0, 0, 0.16);
+        transform: translateX(-100%);
+      }
+      html.tq-m.tq-land.tq-sheet-open .app-shell > div.min-h-0.flex-1 > aside {
+        transform: translateX(0);
+      }
+      /* 横屏屏幕矮：把「名单 / 未就座」那行隐掉，名单改成两列瀑布，能多看几排人 */
+      html.tq-m.tq-land .app-shell > div.min-h-0.flex-1 > aside > div:first-child {
+        padding: 7px 10px 8px !important;
+      }
+      html.tq-m.tq-land .app-shell > div.min-h-0.flex-1 > aside > div:first-child > div:first-child {
+        display: none !important;
+      }
+      html.tq-m.tq-land .app-shell > div.min-h-0.flex-1 > aside > div.min-h-0.flex-1 {
+        display: grid !important;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        align-content: start;
+        padding: 6px !important;
+        padding-left: 6px !important;
+        padding-right: 6px !important;
+      }
+      html.tq-m.tq-land .app-shell > div.min-h-0.flex-1 > aside > div.min-h-0.flex-1 > * {
+        margin-top: 0 !important;
+      }
+      html.tq-m.tq-land .app-shell > div.min-h-0.flex-1 > aside > div.grid > button:nth-child(5) {
+        display: none;
+      }
+      /* 抽屉内部：头部固定、名单可滚、底部按钮压扁成一行 4 个 */
+      html.tq-m .app-shell > div.min-h-0.flex-1 > aside > div:first-child {
+        flex: 0 0 auto;
+      }
+      html.tq-m .app-shell > div.min-h-0.flex-1 > aside > div.min-h-0.flex-1 {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+        touch-action: pan-y;
+      }
+      html.tq-m .app-shell > div.min-h-0.flex-1 > aside > div.grid {
+        flex: 0 0 auto;
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+        gap: 5px !important;
+        padding: 7px !important;
+      }
+      html.tq-m .app-shell > div.min-h-0.flex-1 > aside > div.grid > button {
+        height: 34px;
+        padding: 0 4px !important;
+        font-size: 10.5px !important;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      html.tq-m .app-shell > div.min-h-0.flex-1 > aside > div.grid > button:nth-child(5) {
+        grid-column: 1 / -1;
+      }
+      /* 手机上不再用应用自带的「收起名单」，统一走底部标签栏 */
+      html.tq-m .app-shell > div.min-h-0.flex-1 > aside button[title*='收起名单'] {
+        display: none !important;
+      }
+      /* 提示条 / 吐司抬到标签栏与缩放胶囊之上 */
+      html.tq-m .tq-pick-hint,
+      html.tq-m .tq-toast {
+        bottom: calc(var(--tq-zone) + 54px);
+      }
+
+      /* ---------- 5. 桌面折叠顶栏 ---------- */
       html.tq-hdr-fold .app-shell > header {
         display: none;
       }
-      /* 只保留顶栏一个开关，位置贴在右下角缩放条上方（和缩放/适应归成一组） */
       .tq-fold-bar {
         position: fixed;
         right: 14px;
@@ -304,13 +638,6 @@
       }
       html.tq-sheet-open .tq-fold-bar {
         display: none;
-      }
-      /* 手机底部很挤：缩放条 + 顶栏开关 + 名单浮钮。提示条/吐司往上抬，别压住缩放条 */
-      @media (max-width: 640px) {
-        .tq-pick-hint,
-        .tq-toast {
-          bottom: calc(108px + env(safe-area-inset-bottom));
-        }
       }
     </style>
     <script>
@@ -402,6 +729,96 @@
         var ghost = null, hit = null, ctxFiber = null;
         var seats = null, poolZ = null, poolRect = null;
         var pick = null, hintEl = null;
+
+        /* ---------- 双指缩放 / 双指平移 ----------
+           应用只认滚轮缩放、单指平移，手机上完全没法捏合。这里自己接管：
+             · 读 [data-capture] 的 transform 拿到当前 缩放/平移
+             · 平移：React 里 pan 是个 useState（{x,y}），从 fiber 的 hook 链里取它的 setter
+             · 缩放：应用 setZoom 有下限钳制，已放宽到 0.12，并留了 window.__TQZ 覆盖钩子，
+               用一个合成的 wheel 事件触发它自己的缩放逻辑，避免直接改 state 出错 */
+        var pts = {}, pinch = null, pinchRaf = 0, pend = null;
+
+        function cvEl() { return document.querySelector('[data-canvas]'); }
+        function readX() {
+          var c = cvEl(); var cap = c && c.querySelector('[data-capture]');
+          if (!cap) return null;
+          var m = cap.style.transform || '';
+          var t = m.match(/translate\(\s*(-?[\d.]+)px,\s*(-?[\d.]+)px\)/);
+          var s = m.match(/scale\(\s*([\d.]+)\)/);
+          if (!t || !s) return null;
+          return { x: parseFloat(t[1]), y: parseFloat(t[2]), z: parseFloat(s[1]) };
+        }
+        function setPan(p) {
+          var el = cvEl(); if (!el) return false;
+          var k = Object.keys(el).filter(function (n) { return n.indexOf('__reactFiber$') === 0; })[0];
+          var f = k ? el[k] : null;
+          f = f && f.return && f.return.return;
+          var h = f && f.memoizedState, i = 0;
+          while (h && i++ < 90) {
+            var v = h.memoizedState;
+            if (v && typeof v === 'object' && typeof v.x === 'number' && typeof v.y === 'number'
+              && h.queue && typeof h.queue.dispatch === 'function') {
+              h.queue.dispatch({ x: p.x, y: p.y });
+              return true;
+            }
+            h = h.next;
+          }
+          return false;
+        }
+        function setZoom(z) {
+          var c = cvEl(); if (!c) return;
+          window.__TQZ = z;
+          try {
+            c.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true, cancelable: true }));
+          } catch (e) {
+            try { c.dispatchEvent(new Event('wheel', { bubbles: true })); } catch (e2) {}
+          }
+          window.__TQZ = null;
+        }
+        function twoPts() {
+          var ks = Object.keys(pts);
+          if (ks.length < 2) return null;
+          return [pts[ks[0]], pts[ks[1]]];
+        }
+        // 给外壳脚本用（「全览」要精确设置平移+缩放）
+        window.__tqSetPan = setPan;
+        window.__tqSetZoom = setZoom;
+        function pinchStart() {
+          var pair = twoPts(); if (!pair) return false;
+          var x = readX(); if (!x) return false;
+          pinch = {
+            d0: Math.max(1, Math.hypot(pair[1].x - pair[0].x, pair[1].y - pair[0].y)),
+            mx0: (pair[0].x + pair[1].x) / 2, my0: (pair[0].y + pair[1].y) / 2,
+            z0: x.z, px0: x.x, py0: x.y
+          };
+          cleanup();
+          var c = cvEl();
+          if (c) {
+            // 掐掉应用自己的单指平移，否则两只手会各推一次、画面乱跳
+            try { c.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 1, pointerType: 'touch' })); } catch (e) {}
+          }
+          return true;
+        }
+        function pinchMove() {
+          if (!pinch) return;
+          var pair = twoPts(); if (!pair) return;
+          var d = Math.max(1, Math.hypot(pair[1].x - pair[0].x, pair[1].y - pair[0].y));
+          var mx = (pair[0].x + pair[1].x) / 2, my = (pair[0].y + pair[1].y) / 2;
+          var z = Math.min(2, Math.max(0.12, pinch.z0 * d / pinch.d0));
+          pend = {
+            x: mx - (pinch.mx0 - pinch.px0) * z / pinch.z0,
+            y: my - (pinch.my0 - pinch.py0) * z / pinch.z0,
+            z: z
+          };
+          if (pinchRaf) return;
+          pinchRaf = requestAnimationFrame(function () {
+            pinchRaf = 0;
+            if (!pend) return;
+            setPan(pend);
+            setZoom(pend.z);
+            pend = null;
+          });
+        }
 
         /* ---------- 读 React 树：取人员 / 座位 id，拿应用的 onDragEnd ---------- */
         function fiberOf(el) {
@@ -588,6 +1005,8 @@
           armed = true;
           html.classList.add('tq-dragging');
           clearPick();
+          // 从名单抽屉里把名牌拎起来时，立刻收起抽屉，好让手指直接够到画布上的座位
+          if (src.el && src.el.closest('aside') && window.__tqSheetClose) window.__tqSheetClose();
           snapshot();
           ghost = makeGhost(src.el);
           moveGhost(x, y);
@@ -629,6 +1048,15 @@
           if (e.button && e.button !== 0) return;                       // 只认左键 / 单指
           var t = e.target;
           if (!t || !t.closest) return;
+
+          // 0) 触屏：记下每根手指，第二根落下就切成捏合缩放
+          if (e.pointerType !== 'mouse') {
+            pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+            if (Object.keys(pts).length >= 2 && pinchStart()) {
+              e.stopPropagation(); e.preventDefault();
+              return;
+            }
+          }
 
           // 1) 已选中某人：点座位 / 候场区 直接落座
           //    注意顺序：先看座位，再看候场区，且按在别的名牌上不算"放回候场区"
@@ -677,6 +1105,10 @@
         }, true);
 
         document.addEventListener('pointermove', function (e) {
+          if (e.pointerType !== 'mouse' && pts[e.pointerId]) {
+            pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+            if (pinch) { e.stopPropagation(); e.preventDefault(); pinchMove(); return; }
+          }
           if (!src) return;
           if (!armed) {
             var dx = e.clientX - sx, dy = e.clientY - sy;
@@ -710,6 +1142,18 @@
           else if (s && s.el) pickCard(s.el);
           blockClickAt = Date.now();
         }
+        // 抬指：先结账手指表（捏合手势要在这里收尾），再走原来的拖拽收尾
+        function endPoint(e) {
+          if (e.pointerType === 'mouse') return;
+          delete pts[e.pointerId];
+          if (pinch && Object.keys(pts).length < 2) {
+            pinch = null; pend = null;
+            if (pinchRaf) { cancelAnimationFrame(pinchRaf); pinchRaf = 0; }
+            if (window.__tqSyncBar) setTimeout(window.__tqSyncBar, 60);   // 缩放胶囊上的百分比跟着变
+          }
+        }
+        document.addEventListener('pointerup', endPoint, true);
+        document.addEventListener('pointercancel', endPoint, true);
         document.addEventListener('pointerup', finish, true);
         document.addEventListener('pointercancel', finish, true);
         window.addEventListener('blur', function () { if (armed) cleanup(); });
@@ -719,7 +1163,7 @@
 
         // 触屏上还要挡掉浏览器自己的滚动 / 回弹（指针事件管不到这一步）
         document.addEventListener('touchmove', function (e) {
-          if (armed && e.cancelable) e.preventDefault();
+          if ((armed || pinch) && e.cancelable) e.preventDefault();
         }, { capture: true, passive: false });
 
         document.addEventListener('click', function (e) {
@@ -727,7 +1171,7 @@
             var t = e.target;
             // 只放行"名单卡片上的编辑/移出/删除"和我们自己的按钮；
             // 座位也是 button，不拦的话落座后紧跟的 click 会把「编辑人员」弹窗顶出来
-            if (t && t.closest && t.closest('aside button, .tq-pick-hint button, .tq-fold-bar button, .tq-sheet-btn')) return;
+            if (t && t.closest && t.closest('aside button, .tq-pick-hint button, .tq-fold-bar button, .tq-tabbar button, .tq-zoom button, .tq-scrim')) return;
             blockClickAt = 0;
             e.stopPropagation();
             e.preventDefault();
@@ -763,137 +1207,460 @@
         }, true);
       })();
 
-      /* ===== 手机竖屏：名单抽屉开关 + 首屏自动“适应” ===== */
+      /* ===== 移动端 App 外壳 =====
+         竖屏/横屏手机都变成「整屏画布 + 底部标签栏」，名单收进抽屉（竖屏从底部升起、
+         横屏从左侧滑出），抽屉里的名单是独立滚动区，随时能滚。
+         顶栏（原应用完整工具栏）默认收起，点底部「工具」随时调出来。
+         全览＝点应用自己的「适应」；加桌＝点应用自己的「加一桌」，逻辑一行没改。 */
       (function () {
-        function syncLabel() {
-          var btn = document.querySelector('.tq-sheet-btn');
-          if (!btn) return;
-          var aside = document.querySelector('.app-shell aside');
+        var html = document.documentElement;
+        var KEY = 'tq_seating_fold_v1';
+        var coarse = false;
+        try { coarse = window.matchMedia('(pointer: coarse)').matches; } catch (e) {}
+        coarse = coarse || ('ontouchstart' in window);
+
+        /* ---------- 顶栏开合（桌面 + 手机共用一个状态） ---------- */
+        var st = { hdr: false, set: false };
+        try {
+          var raw = JSON.parse(localStorage.getItem(KEY) || '{}');
+          st.hdr = !!raw.hdr; st.set = !!raw.set;
+        } catch (e) {}
+        function saveHdr() {
+          try { localStorage.setItem(KEY, JSON.stringify({ hdr: st.hdr, set: true })); } catch (e) {}
+        }
+        function applyHdr() {
+          // tq-hdr-fold = 收起（桌面隐藏顶栏）；tq-hdron = 手机展开顶栏
+          html.classList.toggle('tq-hdr-fold', st.hdr);
+          html.classList.toggle('tq-hdron', !st.hdr);
+          if (window.__tqFoldSync) window.__tqFoldSync();
+          syncTab();
+        }
+        window.__tqHdr = {
+          get: function () { return st.hdr; },
+          set: function (v) { st.hdr = !!v; st.set = true; saveHdr(); applyHdr(); },
+          toggle: function () { window.__tqHdr.set(!st.hdr); }
+        };
+
+        /* ---------- 设备判定 ---------- */
+        function isPhone() {
+          var w = window.innerWidth, h = window.innerHeight;
+          return w <= 700 || (coarse && h <= 520);
+        }
+        function syncMode() {
+          var m = isPhone();
+          html.classList.toggle('tq-m', m);
+          html.classList.toggle('tq-t', !m && coarse);
+          html.classList.toggle('tq-land', m && window.innerWidth > window.innerHeight);
+          if (!m) html.classList.remove('tq-sheet-open');
+          if (m && !st.set) { st.hdr = true; applyHdr(); }   // 手机默认收起顶栏
+          tagParts();
+        }
+        window.__tqSheetClose = function () {
+          html.classList.remove('tq-sheet-open');
+          syncTab();
+        };
+
+        /* ---------- 给应用自带的几个块打标记（结构选择器太脆，用类名更稳） ---------- */
+        function tagParts() {
+          var cv = document.querySelector('[data-canvas]');
+          if (cv) {
+            var strip = cv.previousElementSibling;
+            if (strip && strip.tagName === 'DIV' && !strip.classList.contains('tq-strip')) strip.classList.add('tq-strip');
+          }
+        }
+        var tagN = 0, tagT = setInterval(function () { tagParts(); if (++tagN > 40) clearInterval(tagT); }, 250);
+
+        /* ---------- 底部标签栏 / 遮罩 / 缩放胶囊 ---------- */
+        var ICO = {
+          list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
+          plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>',
+          fit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>',
+          tool: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-6M4 11V3M12 21v-9M12 8V3M20 21v-4M20 13V3M1.5 15h5M9.5 8h5M17.5 17h5"/></svg>',
+          minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>',
+          plus2: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'
+        };
+        var bar = null, tabs = {}, dot = null, zoomBox = null, zoomPct = null;
+
+        function setPan(p) { return window.__tqSetPan ? window.__tqSetPan(p) : false; }
+        function setZoom(z) { if (window.__tqSetZoom) window.__tqSetZoom(z); }
+        function sideW() {
+          var a = document.querySelector('.app-shell > div.min-h-0.flex-1 > aside');
+          return a ? Math.min(a.getBoundingClientRect().width, window.innerWidth * 0.62) : 0;
+        }
+
+        function findBtn(txt) {
+          var bs = document.querySelectorAll('button');
+          for (var i = 0; i < bs.length; i++) {
+            if ((bs[i].textContent || '').replace(/\s+/g, '').indexOf(txt.replace(/\s+/g, '')) === 0) return bs[i];
+          }
+          return null;
+        }
+        function hdrBtn() { return findBtn('适应') || null; }
+        function clickFit() {
+          var off = (html.classList.contains('tq-land') && html.classList.contains('tq-sheet-open')) ? sideW() : 0;
+          if (fitContent(off)) { setTimeout(syncTab, 60); return true; }
+          var b = hdrBtn();
+          if (b) { b.click(); setTimeout(syncTab, 60); return true; }   // 兜底：画布还没内容时用应用自己的适应
+          return false;
+        }
+        function clickAddTable() {
+          var b = findBtn('加一桌');
+          if (b) { b.click(); return true; }
+          return false;
+        }
+        function curZoom() {
+          var c = document.querySelector('[data-canvas]');
+          var cap = c && c.querySelector('[data-capture]');
+          var m = cap && (cap.style.transform || '').match(/scale\(([\d.]+)\)/);
+          return m ? Math.round(parseFloat(m[1]) * 100) : null;
+        }
+        /* ---------- 真正贴合内容的「全览」 ----------
+           应用自带的「适应」是把整块 1600×1000 画板塞进屏幕，手机竖屏会缩到 18%、
+           上下留一大片空白。这里量真实桌椅/分区/装饰的外框，只把内容铺满可视区，
+           横屏抽屉打开时还可以把可视区让到抽屉右边。 */
+        function fitContent(offL) {
+          var cv = document.querySelector('[data-canvas]');
+          var cap = cv && cv.querySelector('[data-capture]');
+          if (!cv || !cap) return false;
+          var m = (cap.style.transform || '').match(/translate\(\s*(-?[\d.]+)px,\s*(-?[\d.]+)px\)[\s\S]*?scale\(\s*([\d.]+)\)/);
+          if (!m) return false;
+          var px = parseFloat(m[1]), py = parseFloat(m[2]), z0 = parseFloat(m[3]) || 1;
+          var cr = cv.getBoundingClientRect(), ar = cap.getBoundingClientRect();
+          // 连座位名牌/分区标签一起量：它们会探出桌子外沿，只量桌子会把边角的
+          // 「4号位」这种小牌裁掉一半
+          var els = cv.querySelectorAll('[data-table],[data-zone],[data-decor],[data-seat-badge],[data-zone-tag]');
+          var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, n = 0;
+          for (var i = 0; i < els.length; i++) {
+            var r = els[i].getBoundingClientRect();
+            if (r.width < 3 || r.height < 3) continue;
+            var x1 = (r.left - ar.left) / z0, y1 = (r.top - ar.top) / z0;
+            var x2 = x1 + r.width / z0, y2 = y1 + r.height / z0;
+            if (x1 < minX) minX = x1; if (y1 < minY) minY = y1;
+            if (x2 > maxX) maxX = x2; if (y2 > maxY) maxY = y2;
+            n++;
+          }
+          // 空画布：别把 1600×1000 的空板子缩到 18%（满屏灰格＋一行看不见的字），
+          // 放大到 60% 让「画布还是空的 / 用场景模板生成」这条提示看得清
+          if (!n) {
+            var bw = parseFloat(cap.style.width) || 1600, bh = parseFloat(cap.style.height) || 1000;
+            var zz = 0.6;
+            setPan({ x: (cr.width - bw * zz) / 2, y: (cr.height - bh * zz) / 2 });
+            setZoom(zz);
+            return true;
+          }
+          var w = Math.max(120, maxX - minX), h = Math.max(120, maxY - minY);
+          var pad = 22, off = offL || 0;
+          var availW = Math.max(120, cr.width - off - pad * 2);
+          var availH = Math.max(120, cr.height - pad * 2);
+          var z = Math.min(1.3, Math.max(0.12, Math.min(availW / w, availH / h) * 0.97));
+          var pan = {
+            x: off + pad + (availW - w * z) / 2 - minX * z,
+            y: pad + (availH - h * z) / 2 - minY * z
+          };
+          var ok = setPan(pan);
+          setZoom(z);
+          return ok;
+        }
+        window.__tqFit = fitContent;
+        function zoomStep(dir) {
+          var b = findBtn(dir > 0 ? '放大' : '缩小');
+          if (b) b.click();
+        }
+        function openSheet(open) {
+          if (open) html.classList.remove('tq-tools-open');
+          var was = html.classList.contains('tq-sheet-open');
+          html.classList.toggle('tq-sheet-open', open);
+          if (!open) {
+            var a = document.querySelector('.app-shell > div.min-h-0.flex-1 > aside');
+            if (a) a.style.transform = '';
+          }
+          syncTab();
+          // 横屏抽屉从左滑出会盖住画布左半边：开/关之后把平面图重新摆到看得见的地方
+          if (was !== open && html.classList.contains('tq-m') && html.classList.contains('tq-land')) {
+            setTimeout(function () { clickFit(); }, 300);
+          }
+        }
+        function syncTab() {
+          if (!bar) return;
+          var open = html.classList.contains('tq-sheet-open');
+          tabs.list.classList.toggle('on', open);
+          tabs.tool.classList.toggle('on', html.classList.contains('tq-tools-open'));
+          // 未排人数
+          var a = document.querySelector('.app-shell > div.min-h-0.flex-1 > aside');
           var n = 0;
-          if (aside) {
-            var m = (aside.textContent || '').match(/未就座\s*(\d+)/);
+          if (a) {
+            var m = (a.textContent || '').match(/未就座\s*(\d+)/);
             if (m) n = parseInt(m[1], 10) || 0;
           }
-          var open = document.documentElement.classList.contains('tq-sheet-open');
-          btn.innerHTML = open ? '收起名单' : '名单 <b>' + n + '</b> 未排';
+          if (dot) {
+            dot.textContent = n > 99 ? '99+' : String(n);
+            dot.hidden = !(n > 0);
+          }
+          if (zoomPct) { var z = curZoom(); if (z) zoomPct.textContent = z + '%'; }
         }
-        function mountSheetBtn() {
-          if (document.querySelector('.tq-sheet-btn')) return;
+        window.__tqSyncBar = syncTab;
+        function mkTab(kind, label, icon, onClick) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'tq-tab';
+          b.setAttribute('data-tq', kind);
+          b.innerHTML = icon + '<span>' + label + '</span>';
+          b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); onClick(); });
+          bar.appendChild(b);
+          return b;
+        }
+        /* 桌面：保留「顶栏」折叠开关，位置贴在右下角缩放条上方 */
+        function mountFold() {
+          if (document.querySelector('.tq-fold-bar')) return;
+          var bar2 = document.createElement('div');
+          bar2.className = 'tq-fold-bar';
           var btn = document.createElement('button');
           btn.type = 'button';
-          btn.className = 'tq-sheet-btn';
-          btn.innerHTML = '名单 <b>0</b> 未排';
-          btn.addEventListener('click', function () {
-            document.documentElement.classList.toggle('tq-sheet-open');
-            syncLabel();
-          });
-          document.body.appendChild(btn);
-          syncLabel();
-          var aside = document.querySelector('.app-shell aside');
-          if (aside && window.MutationObserver) {
-            var t = 0;
-            new MutationObserver(function () { clearTimeout(t); t = setTimeout(syncLabel, 250); })
-              .observe(aside, { childList: true, subtree: true, characterData: true });
-          }
-        }
-        function boot() {
-          if (window.innerWidth <= 640) mountSheetBtn();
-          window.addEventListener('resize', function () {
-            if (window.innerWidth <= 640) mountSheetBtn();
-            else {
-              var b = document.querySelector('.tq-sheet-btn');
-              if (b) b.remove();
-              document.documentElement.classList.remove('tq-sheet-open');
+          btn.setAttribute('data-tq', 'hdr');
+          btn.addEventListener('click', function (e) { e.stopPropagation(); window.__tqHdr.toggle(); });
+          bar2.appendChild(btn);
+          document.body.appendChild(bar2);
+          function place() {
+            var fit = null, bs = document.querySelectorAll('button');
+            for (var i = 0; i < bs.length; i++) { if ((bs[i].textContent || '').trim() === '适应') { fit = bs[i]; break; } }
+            var bottom = 58;
+            if (fit) {
+              var el = fit.parentElement, hop = 0;
+              while (el && el !== document.body && hop < 6) {
+                var cs = getComputedStyle(el);
+                if (cs.position === 'absolute' && (el.className || '').toString().indexOf('dock') >= 0) {
+                  bottom = Math.round(window.innerHeight - el.getBoundingClientRect().top + 8);
+                  break;
+                }
+                el = el.parentElement; hop++;
+              }
+              if (bottom < 8) bottom = 8;
             }
-          });
-        }
-        // 给点选落座用：选中名单里的人后自动收起抽屉，好让手指够到画布上的座位
-        window.__tqSheetClose = function () {
-          document.documentElement.classList.remove('tq-sheet-open');
-          syncLabel();
-        };
-        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-        else boot();
-      })();
-
-      /* ===== 折叠顶部工具栏 =====
-         名单的收起应用自己就有（名单面板右上角"‹ 收起名单 Ctrl+B"），不再重复做一个，
-         这里只留「顶栏」一个开关。位置从画布右上角挪到右下角缩放条上方 —— 收起/缩放/
-         适应都是"看画布"的操作，归在一组，手在右下角就能一次点到，也不压中间的桌位。 */
-      (function () {
-        var KEY = 'tq_seating_fold_v1';
-        var st = { hdr: false };
-        try { st.hdr = !!JSON.parse(localStorage.getItem(KEY) || '{}').hdr; } catch (e) {}
-
-        var ICO_UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>';
-        var ICO_DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
-
-        var bar = null, btn = null;
-
-        function save() {
-          try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {}
-        }
-        // 找到右下角那条「− 55% + 100% 适应」缩放条的顶边，本按钮就贴在它上面
-        function dockTop() {
-          var fit = null, btns = document.querySelectorAll('button');
-          for (var i = 0; i < btns.length; i++) {
-            if ((btns[i].textContent || '').trim() === '适应') { fit = btns[i]; break; }
+            btn.style.position = 'relative';
+            bar2.style.bottom = bottom + 'px';
           }
-          if (!fit) return null;
-          var el = fit.parentElement, hop = 0;
-          while (el && el !== document.body && hop < 6) {
-            var cs = getComputedStyle(el);
-            if (cs.position === 'absolute' && (el.className || '').toString().indexOf('dock') >= 0) {
-              return el.getBoundingClientRect().top;
-            }
-            el = el.parentElement; hop++;
-          }
-          return fit.getBoundingClientRect().top - 10;
-        }
-        function place() {
-          if (!bar) return;
-          var top = dockTop();
-          var bottom = top == null ? 58 : Math.round(window.innerHeight - top + 8);
-          if (bottom < 8) bottom = 8;
-          bar.style.bottom = bottom + 'px';
-        }
-        function sync() {
-          document.documentElement.classList.toggle('tq-hdr-fold', st.hdr);
-          if (btn) {
-            btn.innerHTML = (st.hdr ? ICO_DOWN : ICO_UP) + '<span>顶栏</span>';
+          function sync() {
+            btn.innerHTML = (st.hdr
+              ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>'
+              : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>') + '<span>顶栏</span>';
             btn.classList.toggle('on', st.hdr);
             btn.title = st.hdr ? '展开顶部工具栏' : '收起顶部工具栏（画布变高）';
+            place();
           }
-          place();
-        }
-        function mount() {
-          if (document.querySelector('.tq-fold-bar')) return;
-          bar = document.createElement('div');
-          bar.className = 'tq-fold-bar';
-          btn = document.createElement('button');
-          btn.type = 'button';
-          btn.setAttribute('data-tq', 'hdr');
-          btn.addEventListener('click', function (e) {
-            e.stopPropagation();
-            st.hdr = !st.hdr;
-            save();
-            sync();
-          });
-          bar.appendChild(btn);
-          document.body.appendChild(bar);
+          window.__tqFoldSync = sync;
           sync();
           window.addEventListener('resize', place);
           window.addEventListener('orientationchange', function () { setTimeout(place, 260); });
-          var c = document.querySelector('[data-canvas]');
-          if (window.ResizeObserver && c) {
-            try { new ResizeObserver(function () { place(); }).observe(c); } catch (e) {}
+          var n = 0, t = setInterval(function () { place(); if (++n > 12) clearInterval(t); }, 300);
+        }
+
+        /* 工具面板：把原顶栏/名单底部那堆按钮收成方格，点一下就是点原按钮，逻辑零改动 */
+        var TOOL_ITEMS = [
+          ['保存', '保存'], ['导出', '导出'], ['导入', '导入'],
+          ['示例', '示例'], ['素材库', '素材库'], ['场景模板', '场景模板'],
+          ['加一桌', '加一桌'], ['批量生成', '批量生成'], ['按名单建桌', '按名单建桌排位'],
+          ['上传名单', '上传名单'], ['手动添加', '手动添加'], ['模板下载', '模板下载'],
+          ['座位清单', '座位清单'], ['按职务排位', '按职务一键排位'], ['重排位次', '重排位次'],
+          ['撤销', '撤销'], ['重做', '重做'], ['清空', '清空']
+        ];
+        var toolsPanel = null;
+        function closeTools() {
+          html.classList.remove('tq-tools-open');
+          syncTab();
+        }
+        function mountTools() {
+          if (document.querySelector('.tq-tools')) return;
+          toolsPanel = document.createElement('div');
+          toolsPanel.className = 'tq-tools';
+          var hd = document.createElement('div');
+          hd.className = 'tq-tools-hd';
+          hd.innerHTML = '<span>工具</span>';
+          var x = document.createElement('button');
+          x.type = 'button'; x.textContent = '关闭';
+          x.addEventListener('click', function (e) { e.stopPropagation(); closeTools(); });
+          hd.appendChild(x);
+          toolsPanel.appendChild(hd);
+
+          var grid = document.createElement('div');
+          grid.className = 'tq-tools-grid';
+          TOOL_ITEMS.forEach(function (it) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = it[0];
+            b.addEventListener('click', function (e) {
+              e.stopPropagation();
+              var target = findBtn(it[1]);
+              closeTools();
+              if (!target) { toast('这个功能不在当前版本里'); return; }
+              setTimeout(function () { try { target.click(); } catch (err) {} }, 140);
+            });
+            grid.appendChild(b);
+          });
+          var full = document.createElement('button');
+          full.type = 'button';
+          full.className = 'wide';
+          full.textContent = '完整工具栏（顶部菜单）';
+          full.addEventListener('click', function (e) {
+            e.stopPropagation();
+            closeTools();
+            window.__tqHdr.set(false);     // 展开原顶栏
+          });
+          grid.appendChild(full);
+          toolsPanel.appendChild(grid);
+          document.body.appendChild(toolsPanel);
+        }
+
+        function mount() {
+          if (document.querySelector('.tq-tabbar')) return;
+          mountFold();
+          bar = document.createElement('div');
+          bar.className = 'tq-tabbar';
+          tabs.list = mkTab('sheet', '名单', ICO.list, function () { openSheet(!html.classList.contains('tq-sheet-open')); });
+          dot = document.createElement('i');
+          dot.className = 'tq-dot';
+          dot.hidden = true;
+          tabs.list.appendChild(dot);
+          tabs.add = mkTab('add', '加桌', ICO.plus, function () {
+            if (!clickAddTable()) toast('先在「工具」里打开顶栏');
+          });
+          tabs.fit = mkTab('fit', '全览', ICO.fit, function () { if (!clickFit()) toast('画布还没准备好'); });
+          tabs.tool = mkTab('tool', '工具', ICO.tool, function () {
+            var open = html.classList.contains('tq-tools-open');
+            html.classList.remove('tq-sheet-open');
+            html.classList.toggle('tq-tools-open', !open);
+            if (open) html.classList.remove('tq-hdron'), window.__tqHdr.set(true);
+            syncTab();
+          });
+          document.body.appendChild(bar);
+
+          mountTools();
+
+          zoomBox = document.createElement('div');
+          zoomBox.className = 'tq-zoom';
+          var out = document.createElement('button');
+          out.type = 'button'; out.innerHTML = ICO.minus; out.title = '缩小';
+          out.addEventListener('click', function (e) { e.stopPropagation(); zoomStep(-1); setTimeout(syncTab, 60); });
+          zoomPct = document.createElement('span');
+          zoomPct.textContent = (curZoom() || 100) + '%';
+          var zin = document.createElement('button');
+          zin.type = 'button'; zin.innerHTML = ICO.plus2; zin.title = '放大';
+          zin.addEventListener('click', function (e) { e.stopPropagation(); zoomStep(1); setTimeout(syncTab, 60); });
+          zoomBox.appendChild(out); zoomBox.appendChild(zoomPct); zoomBox.appendChild(zin);
+          document.body.appendChild(zoomBox);
+
+          // 数字随操作变化，低频同步一次就够（不做高频轮询，省电）
+          var lastT = 0;
+          setInterval(function () { if (document.hidden) return; syncTab(); }, 1200);
+          if (window.MutationObserver) {
+            var a = document.querySelector('.app-shell > div.min-h-0.flex-1 > aside');
+            if (a) {
+              new MutationObserver(function () {
+                var t = Date.now(); if (t - lastT < 300) return; lastT = t; syncTab();
+              }).observe(a, { childList: true, subtree: true, characterData: true });
+            }
           }
         }
+
+        /* ---------- 抽屉：下滑关闭（竖屏）/ 横滑关闭（横屏） ---------- */
+        function bindSheetDrag() {
+          var aside = null, startY = 0, startX = 0, dy = 0, dx = 0, act = false, land = false;
+          document.addEventListener('pointerdown', function (e) {
+            if (e.pointerType === 'mouse') return;
+            var t = e.target;
+            if (!t || !t.closest) return;
+            // 手指落到画布上：顺手收起抽屉（横屏没有遮罩，靠这一步；竖屏遮罩也点不到画布）
+            if (t.closest('[data-canvas]')) {
+              if (html.classList.contains('tq-tools-open')) closeTools();
+              if (html.classList.contains('tq-sheet-open')) openSheet(false);
+              return;
+            }
+            if (!html.classList.contains('tq-sheet-open')) return;
+            aside = t.closest('.app-shell > div.min-h-0.flex-1 > aside') || document.querySelector('.app-shell > div.min-h-0.flex-1 > aside');
+            if (!aside || !t.closest('.app-shell > div.min-h-0.flex-1 > aside')) return;
+            if (t.closest('input, textarea, button, [aria-roledescription="draggable"]')) return;
+            // 只在「抽屉顶部那一块」（搜索/筛选以上）起手，避免和名单滚动抢
+            var head = aside.firstElementChild;
+            if (!head || !head.contains(t)) return;
+            act = true; land = html.classList.contains('tq-land');
+            startY = e.clientY; startX = e.clientX; dy = 0; dx = 0;
+            aside.style.transition = 'none';
+          }, true);
+          document.addEventListener('pointermove', function (e) {
+            if (!act) return;
+            dy = e.clientY - startY; dx = e.clientX - startX;
+            if (land) {
+              if (dx < 0) aside.style.transform = 'translateX(' + dx + 'px)';
+            } else if (dy > 0) {
+              aside.style.transform = 'translateY(' + dy + 'px)';
+            }
+            if (Math.abs(land ? dx : dy) > 6) e.stopPropagation();
+          }, true);
+          // 触屏上浏览器一判"这是在滑页面"就会发 pointercancel 把我们的手势掐死，
+          // 所以第一下 touchmove 就要 preventDefault（非 passive 才能拦得住）
+          document.addEventListener('touchmove', function (e) {
+            if (act && e.cancelable) e.preventDefault();
+          }, { capture: true, passive: false });
+          function endDrag() {
+            if (!act) return;
+            act = false;
+            aside.style.transition = '';
+            var far = land ? dx < -80 : dy > 96;
+            aside.style.transform = '';
+            if (far) openSheet(false);
+            aside = null;
+          }
+          document.addEventListener('pointerup', endDrag, true);
+          document.addEventListener('pointercancel', endDrag, true);
+        }
+
+        function toast(msg) {
+          var t = document.createElement('div');
+          t.className = 'tq-toast';
+          t.textContent = msg;
+          document.body.appendChild(t);
+          setTimeout(function () { t.classList.add('out'); }, 1300);
+          setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 1750);
+        }
+
+        /* ---------- 尺寸变化：重判设备 + 重排；旋转后自动「适应」一次 ---------- */
+        var lastW = 0, lastH = 0, rotT = 0, first = true;
+        function onResize() {
+          var w = window.innerWidth, h = window.innerHeight;
+          if (w === lastW && h === lastH) return;
+          var rotated = lastW && (Math.abs(h - lastH) > 40);
+          lastW = w; lastH = h;
+          syncMode();
+          syncTab();
+          if (!first && rotated) { clearTimeout(rotT); rotT = setTimeout(function () { clickFit(); }, 420); }
+          first = false;
+        }
+
         function boot() {
           mount();
-          // 缩放条是 React 渲染出来的，前几秒再校正几次位置
-          var n = 0;
-          var t = setInterval(function () { place(); if (++n > 12) clearInterval(t); }, 300);
+          bindSheetDrag();
+          syncMode();
+          applyHdr();          // 恢复上次的顶栏开合状态（桌面收起 / 手机展开）
+          onResize();
+          window.addEventListener('resize', onResize);
+          window.addEventListener('orientationchange', function () { setTimeout(onResize, 260); });
+          // 首屏把整张平面图放进屏幕（应用自己的「适应」是把 1600×1000 的板子塞进屏，
+          // 手机上只有 18%，所以触屏设备改用「按内容全览」）
+          var touch = function () { return isPhone() || html.classList.contains('tq-t'); };
+          setTimeout(function () { if (touch()) clickFit(); }, 700);
+          setTimeout(function () { if (touch()) clickFit(); }, 2000);
+          // 应用在「桌子数量变化」时会自己重新 fit 到整块板子，这里跟着改回按内容全览，
+          // 免得每次加桌/删桌都被缩成一个小方块（只认桌子数量，落座/改名不触发，画面不会乱跳）
+          var lastN = -1, watchT = 0;
+          setInterval(function () {
+            var box = document.querySelector('[data-canvas]');
+            if (!box) return;
+            var n = box.querySelectorAll('[data-table]').length;
+            if (lastN < 0) { lastN = n; return; }
+            if (n === lastN) return;
+            lastN = n;
+            clearTimeout(watchT);
+            watchT = setTimeout(function () { if (touch()) clickFit(); }, 300);
+          }, 800);
         }
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
         else boot();
