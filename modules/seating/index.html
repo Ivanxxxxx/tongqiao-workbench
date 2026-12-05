@@ -64,6 +64,13 @@
       html.tq-dragging [aria-roledescription='draggable'] {
         cursor: grabbing;
       }
+      /* 触屏没有 hover：名牌右侧的「编辑 / 移出 / 删除」默认是 group-hover:flex，
+         手机上永远不出现，改不了名字。这里在无 hover 的设备上让它常显。 */
+      @media (hover: none) {
+        .app-shell aside [aria-roledescription='draggable'] [class*='group-hover:flex'] {
+          display: flex !important;
+        }
+      }
       /* 顶栏第一行：窄屏改横向滚动，避免「保存/导出」被裁掉 */
       @media (max-width: 1160px) {
         .app-shell > header > div:first-child {
@@ -79,11 +86,17 @@
           flex: 0 0 auto;
         }
       }
-      /* 平板：名单面板收窄，把宽度让给画布 */
+      /* 平板：名单面板收窄，把宽度让给画布
+         —— 但应用自己「收起名单」后会把 aside 换成 w-12(48px)，这里必须让位，
+         否则点收起没反应（之前平板上就是这个毛病）。 */
       @media (max-width: 900px) {
-        .app-shell > div.flex.min-h-0.flex-1 > aside {
+        .app-shell > div.flex.min-h-0.flex-1 > aside:not(.w-12) {
           width: 226px;
           flex: 0 0 226px;
+        }
+        .app-shell > div.flex.min-h-0.flex-1 > aside.w-12 {
+          width: 48px;
+          flex: 0 0 48px;
         }
       }
       /* 手机竖屏：名单面板改为底部抽屉，画布独占整宽 */
@@ -158,7 +171,7 @@
           display: inline-flex;
         }
       }
-      /* 触屏拖拽：跟随手指的幽灵牌 / 落点高亮 / 结果提示 */
+      /* ===== 拖拽跟手 ===== */
       .tq-ghost {
         position: fixed !important;
         left: 0;
@@ -166,7 +179,10 @@
         z-index: 9999;
         margin: 0 !important;
         pointer-events: none !important;
-        transform: translate(-50%, -50%) rotate(-1.2deg) scale(1.03);
+        /* 关键：卡片自带 transition-all(150ms)，不清掉幽灵牌就慢半拍跟在手指后面 */
+        transition: none !important;
+        animation: none !important;
+        will-change: transform;
         opacity: 0.97;
         box-shadow: 0 14px 30px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.14);
       }
@@ -174,6 +190,52 @@
         outline: 2px solid var(--accent, #b04a3a) !important;
         outline-offset: 3px;
         border-radius: 8px;
+      }
+      /* ===== 点选落座 ===== */
+      .tq-picked {
+        outline: 2px solid var(--accent, #b04a3a) !important;
+        outline-offset: 1px;
+        border-color: var(--accent, #b04a3a) !important;
+        background: rgba(176, 74, 58, 0.1) !important;
+        transition: none !important;
+      }
+      html.tq-pick-mode [data-canvas] [data-seat-badge] {
+        outline: 1.5px dashed rgba(176, 74, 58, 0.6);
+        outline-offset: 2px;
+        border-radius: 6px;
+      }
+      .tq-pick-hint {
+        position: fixed;
+        left: 50%;
+        bottom: calc(20px + env(safe-area-inset-bottom));
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        transform: translateX(-50%);
+        padding: 7px 8px 7px 15px;
+        border-radius: 999px;
+        background: rgba(28, 25, 23, 0.94);
+        color: #fff;
+        font-size: 12.5px;
+        font-weight: 500;
+        line-height: 1.2;
+        white-space: nowrap;
+        pointer-events: none;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+      }
+      .tq-pick-hint button {
+        flex: 0 0 auto;
+        padding: 5px 11px;
+        border: 0;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.2);
+        color: #fff;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        pointer-events: auto;
       }
       .tq-toast {
         position: fixed;
@@ -195,26 +257,14 @@
         opacity: 0;
         transform: translateX(-50%) translateY(8px);
       }
-      /* ===== 折叠：顶栏工具栏 / 左侧名单 =====
-         原应用顶栏 98px 两行、名单面板 268px，画布只剩 1098×628。
-         收起后画布能到 1366×726，平板上尤其明显。 */
+      /* ===== 折叠顶部工具栏 ===== */
       html.tq-hdr-fold .app-shell > header {
         display: none;
       }
-      /* 名单折叠只在有空间折叠的屏幕上生效（手机竖屏用底部抽屉，收起来会连带把抽屉弄没） */
-      @media (min-width: 641px) {
-        html.tq-aside-fold .app-shell > div.flex.min-h-0.flex-1 > aside {
-          display: none;
-        }
-      }
-      @media (max-width: 640px) and (orientation: portrait) {
-        .tq-fold-bar button[data-tq='aside'] {
-          display: none;
-        }
-      }
+      /* 只保留顶栏一个开关，位置贴在右下角缩放条上方（和缩放/适应归成一组） */
       .tq-fold-bar {
         position: fixed;
-        right: 12px;
+        right: 14px;
         z-index: 44;
         display: flex;
         align-items: center;
@@ -224,8 +274,8 @@
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        height: 30px;
-        padding: 0 11px;
+        height: 34px;
+        padding: 0 13px;
         border: 1px solid var(--line-strong, #d6d3d1);
         border-radius: 999px;
         background: var(--surface, #fff);
@@ -239,15 +289,14 @@
         transition: background 0.15s, border-color 0.15s, color 0.15s;
       }
       .tq-fold-bar button svg {
-        width: 12px;
-        height: 12px;
+        width: 13px;
+        height: 13px;
         flex: 0 0 auto;
       }
       .tq-fold-bar button:hover {
         border-color: var(--accent, #b04a3a);
         color: var(--accent, #b04a3a);
       }
-      /* 折叠态用实心主色，一眼看出“现在是收着的” */
       .tq-fold-bar button.on {
         background: var(--accent, #b04a3a);
         border-color: var(--accent, #b04a3a);
@@ -255,6 +304,13 @@
       }
       html.tq-sheet-open .tq-fold-bar {
         display: none;
+      }
+      /* 手机底部很挤：缩放条 + 顶栏开关 + 名单浮钮。提示条/吐司往上抬，别压住缩放条 */
+      @media (max-width: 640px) {
+        .tq-pick-hint,
+        .tq-toast {
+          bottom: calc(108px + env(safe-area-inset-bottom));
+        }
       }
     </style>
     <script>
@@ -328,22 +384,26 @@
     </script>
     <script type="module" crossorigin src="./assets/index-CswYYwQg.js"></script>
     <script>
-      /* ===== 触屏拖拽（平板 / 手机）=====
-         原应用走 dnd-kit 的 PointerSensor，只判位移 5px。触屏上手指一动，浏览器先把手势
-         接管成“滚动页面”，紧接着给指针发 pointercancel，拖拽当场作废 —— 所以华为平板、
-         iPhone 上名牌根本拖不进座位（鼠标端一直正常，因为鼠标不会触发滚动接管）。
-         这里在触屏上整套接管手势：长按 140ms 拿起 → 自绘幽灵跟手 → 松手算出座位，
-         再调用应用自己的 onDragEnd（落座、换位、移回候场区全部交给它原本的逻辑）。
-         鼠标端完全不受影响，仍是原拖拽。 */
+      /* ===== 拖拽 + 点选落座 =====
+         原应用走 dnd-kit 的 PointerSensor（只判位移 5px）。触屏上手指一动，浏览器先把
+         手势当"滚动"接管，紧接着发 pointercancel，拖拽当场作废 —— 所以华为平板 / iPhone
+         上名牌拖不进座位（鼠标端一直正常）。这里整套接管：
+           · 触屏长按 90ms 拿起 → 幽灵牌 1:1 跟手 → 松手调应用自己的 onDragEnd
+           · 点一下名牌 = 选中，再点座位 = 落座（不用拖）
+         幽灵牌走 transform，并清掉卡片自带的 transition-all(150ms) —— 那 150ms 过渡
+         正是之前"拖动有延迟、不跟手"的根因。 */
       (function () {
-        var HOLD = 140;   // 触屏长按判定（ms）
-        var SLOP = 8;     // 触屏上超过这个位移就算滑动列表，不抢手势
+        var HOLD = 90;      // 触屏长按起拖（ms）
+        var SLOP = 8;       // 触屏滑动超过这个位移 → 判定为滑列表，不抢手势
         var html = document.documentElement;
 
         var timer = 0, blockClickAt = 0;
-        var src = null, armed = false, sx = 0, sy = 0, ghost = null, hit = null, ctxFiber = null;
+        var src = null, armed = false, moved = false, sx = 0, sy = 0;
+        var ghost = null, hit = null, ctxFiber = null;
+        var seats = null, poolZ = null, poolRect = null;
+        var pick = null, hintEl = null;
 
-        /* ---------- 读 React 树：取人员/座位 id，拿应用的 onDragEnd ---------- */
+        /* ---------- 读 React 树：取人员 / 座位 id，拿应用的 onDragEnd ---------- */
         function fiberOf(el) {
           if (!el || !el.nodeType) return null;
           var k = Object.keys(el).filter(function (n) { return n.indexOf('__reactFiber$') === 0; })[0];
@@ -389,8 +449,62 @@
           return p ? p.name : '';
         }
 
-        /* ---------- 幽灵、命中高亮、提示 ---------- */
-        function makeGhost(el, x, y) {
+        /* ---------- 起拖瞬间拍一次快照：之后命中判定只做纯算术，不再碰 DOM ---------- */
+        function snapshot() {
+          seats = [];
+          var list = document.querySelectorAll('[data-canvas] [data-seat-badge]');
+          for (var i = 0; i < list.length; i++) {
+            var el = list[i], r = el.getBoundingClientRect();
+            if (r.width < 2 || r.height < 2) continue;
+            var sd = seatOf(el);
+            if (!sd) continue;
+            seats.push({ el: el, l: r.left, t: r.top, r: r.right, b: r.bottom, tableId: sd.tableId, seatId: sd.seatId });
+          }
+          poolZ = null; poolRect = null;
+          var divs = document.querySelectorAll('[data-canvas] div');
+          for (var j = 0; j < divs.length; j++) {
+            if ((divs[j].textContent || '').trim() === '拖到此处移回候场区') {
+              var q = divs[j].getBoundingClientRect();
+              poolZ = divs[j];
+              poolRect = { l: q.left, t: q.top, r: q.right, b: q.bottom };
+              break;
+            }
+          }
+        }
+        function hitTest(x, y) {
+          var arr = seats || [], best = null, bestD = 900;   // 30px 命中半径的平方
+          for (var i = 0; i < arr.length; i++) {
+            var q = arr[i];
+            var dx = x < q.l ? q.l - x : (x > q.r ? x - q.r : 0);
+            var dy = y < q.t ? q.t - y : (y > q.b ? y - q.b : 0);
+            var d = dx * dx + dy * dy;
+            if (d <= bestD) { bestD = d; best = q; }
+          }
+          if (best) return { kind: 'seat', el: best.el, tableId: best.tableId, seatId: best.seatId };
+          if (poolRect && x >= poolRect.l && x <= poolRect.r && y >= poolRect.t && y <= poolRect.b) return { kind: 'pool', el: poolZ };
+          var el = document.elementFromPoint(x, y);
+          if (el && el.closest && el.closest('aside')) return { kind: 'pool', el: el.closest('aside') };
+          return null;
+        }
+        function setHit(h) {
+          var a = hit ? hit.el : null, b = h ? h.el : null;
+          if (a === b) { hit = h; return; }          // 同一个目标，不写 DOM
+          if (a && a.classList) a.classList.remove('tq-drop-on');
+          hit = h;
+          if (b && b.classList) b.classList.add('tq-drop-on');
+        }
+        function toast(msg) {
+          if (!msg) return;
+          var t = document.createElement('div');
+          t.className = 'tq-toast';
+          t.textContent = msg;
+          document.body.appendChild(t);
+          setTimeout(function () { t.classList.add('out'); }, 1300);
+          setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 1750);
+        }
+
+        /* ---------- 幽灵牌 ---------- */
+        function makeGhost(el) {
           var r = el.getBoundingClientRect();
           var g = el.cloneNode(true);
           g.className = el.className + ' tq-ghost';
@@ -401,65 +515,84 @@
         }
         function moveGhost(x, y) {
           if (!ghost) return;
-          ghost.style.left = x + 'px';
-          ghost.style.top = (y - 20) + 'px';
-        }
-        function poolZone() {
-          var list = document.querySelectorAll('[data-canvas] div');
-          for (var i = 0; i < list.length; i++) {
-            var t = (list[i].textContent || '').trim();
-            if (t === '拖到此处移回候场区') return list[i];
-          }
-          return null;
-        }
-        function hitTest(x, y) {
-          // 座位优先，并且放大命中范围：手机手指粗、缩小时座位牌只有三四十像素，按点算准会落空
-          var seats = document.querySelectorAll('[data-canvas] [data-seat-badge]');
-          var best = null, bestD = 1e9;
-          for (var i = 0; i < seats.length; i++) {
-            var q = seats[i].getBoundingClientRect();
-            if (q.width < 2 || q.height < 2) continue;
-            var dx = Math.max(q.left - x, 0, x - q.right);
-            var dy = Math.max(q.top - y, 0, y - q.bottom);
-            var d = Math.sqrt(dx * dx + dy * dy);
-            if (d <= 30 && d < bestD) { bestD = d; best = seats[i]; }
-          }
-          if (best) {
-            var s = seatOf(best);
-            if (s) return { kind: 'seat', el: best, tableId: s.tableId, seatId: s.seatId };
-          }
-          var el = document.elementFromPoint(x, y);
-          if (el.closest && el.closest('aside')) return { kind: 'pool', el: el.closest('aside') };
-          var z = poolZone();
-          if (z) {
-            var r = z.getBoundingClientRect();
-            if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return { kind: 'pool', el: z };
-          }
-          return null;
-        }
-        function setHit(h) {
-          if (hit && hit.el && hit.el.classList) hit.el.classList.remove('tq-drop-on');
-          hit = h;
-          if (hit && hit.el && hit.el.classList) hit.el.classList.add('tq-drop-on');
-        }
-        function toast(msg) {
-          var t = document.createElement('div');
-          t.className = 'tq-toast';
-          t.textContent = msg;
-          document.body.appendChild(t);
-          setTimeout(function () { t.classList.add('out'); }, 1300);
-          setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 1750);
+          ghost.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) translate(-50%, -50%) rotate(-1.2deg) scale(1.03)';
         }
 
-        /* ---------- 起拖 / 松手 ---------- */
+        /* ---------- 点选落座 ---------- */
+        function showHint(txt) {
+          if (hintEl && hintEl.parentNode) hintEl.parentNode.removeChild(hintEl);
+          hintEl = document.createElement('div');
+          hintEl.className = 'tq-pick-hint';
+          var sp = document.createElement('span');
+          sp.textContent = txt;
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = '取消';
+          btn.addEventListener('click', function (ev) { ev.stopPropagation(); clearPick(); });
+          hintEl.appendChild(sp);
+          hintEl.appendChild(btn);
+          document.body.appendChild(hintEl);
+        }
+        function clearPick() {
+          if (pick && pick.el && pick.el.classList) pick.el.classList.remove('tq-picked');
+          pick = null;
+          html.classList.remove('tq-pick-mode');
+          if (hintEl && hintEl.parentNode) hintEl.parentNode.removeChild(hintEl);
+          hintEl = null;
+        }
+        function pickCard(el) {
+          var p = personOf(el);
+          if (!p || !p.id) return;
+          var cf = dndContext(el);
+          if (!cf) return;
+          var cur = seatOf(el) || seatOfPerson(p.id);
+          clearPick();
+          pick = {
+            el: el, cf: cf, personId: p.id,
+            name: p.name || personName(p.id),
+            tableId: cur ? cur.tableId : null,
+            seatId: cur ? cur.seatId : null
+          };
+          el.classList.add('tq-picked');
+          html.classList.add('tq-pick-mode');
+          if (window.__tqSheetClose) window.__tqSheetClose();   // 手机上抽屉挡住画布，选中即收起
+          showHint('已选 ' + pick.name + '，点座位落座');
+        }
+        function placePick(h) {
+          if (!pick) return false;
+          var pk = pick;
+          if (h.kind === 'seat') {
+            if (h.tableId === pk.tableId && h.seatId === pk.seatId) { clearPick(); return true; }
+            var ev = {
+              active: { id: 'person:' + pk.personId, data: { current: { type: pk.tableId ? 'seated' : 'pool', personId: pk.personId, tableId: pk.tableId, seatId: pk.seatId } } },
+              over: { id: 'seat:' + h.tableId + ':' + h.seatId, data: { current: { tableId: h.tableId, seatId: h.seatId } } }
+            };
+            clearPick();
+            try { pk.cf.memoizedProps.onDragEnd(ev); toast(pk.name + ' 已安排就座'); return true; } catch (e) { return false; }
+          }
+          if (h.kind === 'pool') {
+            if (!pk.tableId) { clearPick(); return true; }
+            var ev2 = {
+              active: { id: 'person:' + pk.personId, data: { current: { type: 'seated', personId: pk.personId, tableId: pk.tableId, seatId: pk.seatId } } },
+              over: { id: 'pool', data: { current: { type: 'pool' } } }
+            };
+            clearPick();
+            try { pk.cf.memoizedProps.onDragEnd(ev2); toast(pk.name + ' 已移回候场区'); return true; } catch (e) { return false; }
+          }
+          return false;
+        }
+
+        /* ---------- 起拖 / 收尾 ---------- */
         function lift(x, y) {
           if (!src) return;
           armed = true;
           html.classList.add('tq-dragging');
-          ghost = makeGhost(src.el, x, y);
+          clearPick();
+          snapshot();
+          ghost = makeGhost(src.el);
           moveGhost(x, y);
           src.el.style.opacity = '.35';
-          try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+          try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) {}
           setHit(hitTest(x, y));
         }
         function cleanup() {
@@ -471,47 +604,74 @@
           if (src && src.el) src.el.style.opacity = '';
           src = null;
           armed = false;
+          moved = false;
           html.classList.remove('tq-dragging');
         }
-        function commit() {
-          if (!src || !ctxFiber) return false;
+        function commitDrag() {
+          if (!src || !ctxFiber || !hit) return false;
           var cur = { type: src.type, personId: src.personId };
-          if (src.type === 'seated' && src.tableId && src.seatId) { cur.tableId = src.tableId; cur.seatId = src.seatId; }
+          if (src.type === 'seated') { cur.tableId = src.tableId; cur.seatId = src.seatId; }
           var ev = { active: { id: 'person:' + src.personId, data: { current: cur } }, over: null };
-          if (hit && hit.kind === 'seat') {
+          if (hit.kind === 'seat') {
             if (hit.tableId === src.tableId && hit.seatId === src.seatId) return false;   // 原地放下，不算操作
             ev.over = { id: 'seat:' + hit.tableId + ':' + hit.seatId, data: { current: { tableId: hit.tableId, seatId: hit.seatId } } };
-          } else if (hit && hit.kind === 'pool') {
+          } else if (hit.kind === 'pool') {
             if (src.type !== 'seated') return false;                                     // 候场区的人拖回候场区，忽略
             ev.over = { id: 'pool', data: { current: { type: 'pool' } } };
           } else return false;
           try { ctxFiber.memoizedProps.onDragEnd(ev); return true; } catch (e) { return false; }
         }
 
-        /* ---------- 事件 ----------
-           鼠标和触屏都走这套自绘拖拽：
-           · 鼠标：按下即视为拖拽（位移 3px 起），和原来手感一致；
-           · 触屏：长按 140ms 才起拖，滑一下则当滚动列表，互不打架；
-           · 命中座位后调应用自己的 onDragEnd，落座/换位/移回候场区规则一条不改。 */
+        /* ---------- 事件 ---------- */
         var CLICK_GUARD = 400;
 
         document.addEventListener('pointerdown', function (e) {
           if (e.button && e.button !== 0) return;                       // 只认左键 / 单指
-          var el = e.target && e.target.closest ? e.target.closest('[aria-roledescription="draggable"]') : null;
+          var t = e.target;
+          if (!t || !t.closest) return;
+
+          // 1) 已选中某人：点座位 / 候场区 直接落座
+          //    注意顺序：先看座位，再看候场区，且按在别的名牌上不算"放回候场区"
+          if (pick) {
+            // 座位本身也带 aria-roledescription="draggable"（已就座的人可以直接拖走），
+            // 所以"按在名牌上"只算左侧名单里的那张卡
+            var onCard = !!(t.closest('aside') && t.closest('[aria-roledescription="draggable"]'));
+            var badge = t.closest('[data-seat-badge]');
+            if (badge && !onCard) {
+              var s2 = seatOf(badge);
+              if (s2) {
+                e.stopPropagation(); e.preventDefault();
+                blockClickAt = Date.now();
+                placePick({ kind: 'seat', el: badge, tableId: s2.tableId, seatId: s2.seatId });
+                return;
+              }
+            }
+            if (!onCard && t.closest('aside')) {
+              e.stopPropagation(); e.preventDefault();
+              blockClickAt = Date.now();
+              placePick({ kind: 'pool', el: t.closest('aside') });
+              return;
+            }
+            if (!onCard) clearPick();   // 点别处 → 取消选中
+          }
+
+          var el = t.closest('[aria-roledescription="draggable"]');
           if (!el) {                                                    // 画布空白、桌椅：交还原逻辑（平移 / 拖桌椅）
-            if (e.pointerType !== 'mouse' && e.target && e.target.closest && e.target.closest('[data-canvas]')) armed = true;
+            if (e.pointerType !== 'mouse' && t.closest('[data-canvas]')) armed = true;
             return;
           }
+          if (t.closest('button')) return;                              // 卡片里的编辑 / 移出 / 删除按钮，交还原逻辑
           var p = personOf(el);
           if (!p || !p.id) return;                                      // 空座位占位牌，不拖
           var cf = dndContext(el);
           if (!cf) return;                                              // 拿不到应用上下文就完全交还原逻辑
+
           e.stopPropagation();                                          // 阻止 dnd-kit 再起一份拖拽，避免双幽灵
           ctxFiber = cf;
-          var s = seatOf(el);
-          src = { el: el, personId: p.id, type: s ? 'seated' : 'pool', tableId: s ? s.tableId : null, seatId: s ? s.seatId : null, mouse: e.pointerType === 'mouse' };
-          if (!s) { var cur = seatOfPerson(p.id); if (cur) { src.type = 'seated'; src.tableId = cur.tableId; src.seatId = cur.seatId; } }
-          sx = e.clientX; sy = e.clientY; armed = false;
+          var sd = seatOf(el);
+          src = { el: el, personId: p.id, type: sd ? 'seated' : 'pool', tableId: sd ? sd.tableId : null, seatId: sd ? sd.seatId : null, mouse: e.pointerType === 'mouse' };
+          if (!sd) { var cur = seatOfPerson(p.id); if (cur) { src.type = 'seated'; src.tableId = cur.tableId; src.seatId = cur.seatId; } }
+          sx = e.clientX; sy = e.clientY; armed = false; moved = false;
           if (src.mouse) return;                                        // 鼠标：等第一次移动再起拖
           timer = setTimeout(function () { timer = 0; lift(sx, sy); }, HOLD);
         }, true);
@@ -521,37 +681,53 @@
           if (!armed) {
             var dx = e.clientX - sx, dy = e.clientY - sy;
             if (src.mouse) {
-              if (Math.abs(dx) > 3 || Math.abs(dy) > 3) lift(e.clientX, e.clientY);   // 鼠标按下即拖
+              if (Math.abs(dx) > 3 || Math.abs(dy) > 3) { lift(e.clientX, e.clientY); moved = true; }
             } else if (timer && (Math.abs(dx) > SLOP || Math.abs(dy) > SLOP)) {
               cleanup();                                                 // 触屏滑一下就放行，当滚动列表
             }
             return;
           }
+          if (Math.abs(e.clientX - sx) > 4 || Math.abs(e.clientY - sy) > 4) moved = true;
           moveGhost(e.clientX, e.clientY);
           setHit(hitTest(e.clientX, e.clientY));
         }, true);
 
-        function finish(e) {
+        function finish() {
           if (!src && !armed) return;
-          if (armed && src) {
-            var ok = commit();
+          var s = src, h = hit, didDrag = armed && moved;
+          if (didDrag) {
+            var ok = commitDrag();
+            cleanup();
             blockClickAt = Date.now();
-            if (ok) toast(hit && hit.kind === 'pool' ? '已移回候场区' : (personName(src && src.personId) || '') + ' 已安排就座');
-            else if (!hit) toast('放到座位上才能安排');
+            if (ok) { if (h) toast(h.kind === 'pool' ? '已移回候场区' : (personName(s.personId) || '') + ' 已安排就座'); }
+            else if (!h) toast('放到座位上才能安排');
+            return;
           }
+          // 没移动 → 当点选（同一张再点一次 = 取消选中，允许继续拖动）
+          var same = !!(pick && s && pick.personId === s.personId);
           cleanup();
+          if (same) clearPick();
+          else if (s && s.el) pickCard(s.el);
+          blockClickAt = Date.now();
         }
         document.addEventListener('pointerup', finish, true);
         document.addEventListener('pointercancel', finish, true);
         window.addEventListener('blur', function () { if (armed) cleanup(); });
+        document.addEventListener('keydown', function (e) {
+          if ((e.key === 'Escape' || e.key === 'Esc') && pick) { clearPick(); }
+        }, true);
 
-        // 触屏上还要挡掉浏览器自己的滚动/回弹（指针事件管不到这一步）
+        // 触屏上还要挡掉浏览器自己的滚动 / 回弹（指针事件管不到这一步）
         document.addEventListener('touchmove', function (e) {
           if (armed && e.cancelable) e.preventDefault();
         }, { capture: true, passive: false });
 
         document.addEventListener('click', function (e) {
           if (blockClickAt && Date.now() - blockClickAt < CLICK_GUARD) {
+            var t = e.target;
+            // 只放行"名单卡片上的编辑/移出/删除"和我们自己的按钮；
+            // 座位也是 button，不拦的话落座后紧跟的 click 会把「编辑人员」弹窗顶出来
+            if (t && t.closest && t.closest('aside button, .tq-pick-hint button, .tq-fold-bar button, .tq-sheet-btn')) return;
             blockClickAt = 0;
             e.stopPropagation();
             e.preventDefault();
@@ -570,7 +746,6 @@
           if (t && t.closest && t.closest('input, textarea')) return;
           e.preventDefault();
         }, true);
-        // 触屏按住时把选区清掉（有的机型 user-select:none 之外仍会留一段高亮）
         document.addEventListener('selectionchange', function () {
           var sel = window.getSelection && window.getSelection();
           if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
@@ -632,58 +807,62 @@
             }
           });
         }
+        // 给点选落座用：选中名单里的人后自动收起抽屉，好让手指够到画布上的座位
+        window.__tqSheetClose = function () {
+          document.documentElement.classList.remove('tq-sheet-open');
+          syncLabel();
+        };
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
         else boot();
       })();
 
-      /* ===== 折叠开关：顶部工具栏 / 左侧名单 =====
-         顶栏 98px、名单 268px 都是常驻的，画布被挤到 1098×628。
-         收起来后画布能到整块 1366×726，排位时看得全、拖得准。
-         状态记在 localStorage，下次进来保持上次的样子。 */
+      /* ===== 折叠顶部工具栏 =====
+         名单的收起应用自己就有（名单面板右上角"‹ 收起名单 Ctrl+B"），不再重复做一个，
+         这里只留「顶栏」一个开关。位置从画布右上角挪到右下角缩放条上方 —— 收起/缩放/
+         适应都是"看画布"的操作，归在一组，手在右下角就能一次点到，也不压中间的桌位。 */
       (function () {
         var KEY = 'tq_seating_fold_v1';
-        var st = { hdr: false, aside: false };
-        try {
-          var raw = JSON.parse(localStorage.getItem(KEY) || '{}');
-          st.hdr = !!raw.hdr;
-          st.aside = !!raw.aside;
-        } catch (e) {}
+        var st = { hdr: false };
+        try { st.hdr = !!JSON.parse(localStorage.getItem(KEY) || '{}').hdr; } catch (e) {}
 
-        var ICO = {
-          down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
-          up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>',
-          left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',
-          right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>'
-        };
+        var ICO_UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>';
+        var ICO_DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
 
-        var bar = null, btnHdr = null, btnAside = null;
+        var bar = null, btn = null;
 
         function save() {
           try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {}
         }
+        // 找到右下角那条「− 55% + 100% 适应」缩放条的顶边，本按钮就贴在它上面
+        function dockTop() {
+          var fit = null, btns = document.querySelectorAll('button');
+          for (var i = 0; i < btns.length; i++) {
+            if ((btns[i].textContent || '').trim() === '适应') { fit = btns[i]; break; }
+          }
+          if (!fit) return null;
+          var el = fit.parentElement, hop = 0;
+          while (el && el !== document.body && hop < 6) {
+            var cs = getComputedStyle(el);
+            if (cs.position === 'absolute' && (el.className || '').toString().indexOf('dock') >= 0) {
+              return el.getBoundingClientRect().top;
+            }
+            el = el.parentElement; hop++;
+          }
+          return fit.getBoundingClientRect().top - 10;
+        }
         function place() {
           if (!bar) return;
-          var c = document.querySelector('[data-canvas]');
-          var top = 8;
-          if (c) {
-            var r = c.getBoundingClientRect();
-            if (r.height > 40) top = r.top + 8;
-          }
-          bar.style.top = Math.round(Math.max(6, top)) + 'px';
+          var top = dockTop();
+          var bottom = top == null ? 58 : Math.round(window.innerHeight - top + 8);
+          if (bottom < 8) bottom = 8;
+          bar.style.bottom = bottom + 'px';
         }
         function sync() {
-          var html = document.documentElement;
-          html.classList.toggle('tq-hdr-fold', st.hdr);
-          html.classList.toggle('tq-aside-fold', st.aside);
-          if (btnHdr) {
-            btnHdr.innerHTML = (st.hdr ? ICO.down : ICO.up) + '<span>顶栏</span>';
-            btnHdr.classList.toggle('on', st.hdr);
-            btnHdr.title = st.hdr ? '展开顶部工具栏' : '收起顶部工具栏（画布变高）';
-          }
-          if (btnAside) {
-            btnAside.innerHTML = (st.aside ? ICO.right : ICO.left) + '<span>名单</span>';
-            btnAside.classList.toggle('on', st.aside);
-            btnAside.title = st.aside ? '展开左侧名单' : '收起左侧名单（画布变宽）';
+          document.documentElement.classList.toggle('tq-hdr-fold', st.hdr);
+          if (btn) {
+            btn.innerHTML = (st.hdr ? ICO_DOWN : ICO_UP) + '<span>顶栏</span>';
+            btn.classList.toggle('on', st.hdr);
+            btn.title = st.hdr ? '展开顶部工具栏' : '收起顶部工具栏（画布变高）';
           }
           place();
         }
@@ -691,26 +870,16 @@
           if (document.querySelector('.tq-fold-bar')) return;
           bar = document.createElement('div');
           bar.className = 'tq-fold-bar';
-          btnHdr = document.createElement('button');
-          btnHdr.type = 'button';
-          btnHdr.setAttribute('data-tq', 'hdr');
-          btnHdr.addEventListener('click', function (e) {
+          btn = document.createElement('button');
+          btn.type = 'button';
+          btn.setAttribute('data-tq', 'hdr');
+          btn.addEventListener('click', function (e) {
             e.stopPropagation();
             st.hdr = !st.hdr;
             save();
             sync();
           });
-          btnAside = document.createElement('button');
-          btnAside.type = 'button';
-          btnAside.setAttribute('data-tq', 'aside');
-          btnAside.addEventListener('click', function (e) {
-            e.stopPropagation();
-            st.aside = !st.aside;
-            save();
-            sync();
-          });
-          bar.appendChild(btnHdr);
-          bar.appendChild(btnAside);
+          bar.appendChild(btn);
           document.body.appendChild(bar);
           sync();
           window.addEventListener('resize', place);
@@ -722,12 +891,9 @@
         }
         function boot() {
           mount();
-          // 画布是 React 渲染出来的，晚一点才到位，前几秒再校正几次位置
+          // 缩放条是 React 渲染出来的，前几秒再校正几次位置
           var n = 0;
-          var t = setInterval(function () {
-            place();
-            if (++n > 12) clearInterval(t);
-          }, 300);
+          var t = setInterval(function () { place(); if (++n > 12) clearInterval(t); }, 300);
         }
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
         else boot();
