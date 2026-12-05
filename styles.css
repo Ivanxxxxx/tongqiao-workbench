@@ -335,7 +335,14 @@ body.tool-mode .foot-note{display:none}
 .tool-frame.on{display:block}
 @media (max-width:760px){
   body.tool-mode .wrap{padding:10px 10px 10px}
-    .tool-back{padding:6px 12px;font-size:12px}
+  /* 手机上「返回工作台」缩成左上角小圆钮，不再占一整行挡着工具 */
+  body.tool-mode .tool-head{position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:8px;z-index:80;margin:0;height:36px}
+  body.tool-mode .tool-back{
+    width:36px;height:36px;min-height:36px;padding:0;border-radius:50%;justify-content:center;
+    box-shadow:0 4px 14px rgba(0,0,0,.18);opacity:.88
+  }
+  body.tool-mode .tool-back span{display:none}
+  body.tool-mode .tool-back svg{width:18px;height:18px}
 }
 
 /* ===== 欢迎区（造型由 --hero-* 令牌决定，各风格差别很大） ===== */
