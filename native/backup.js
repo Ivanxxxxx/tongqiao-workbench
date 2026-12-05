@@ -13,7 +13,7 @@
       'vendor/overtime/exceljs.min.js', 'vendor/overtime/template.js', 'vendor/overtime/xlsx.full.min.js', 'vendor/overtime/xlsx.js',
       'modules/overtime/index.html', 'modules/overtime/app.js', 'modules/overtime/xlsx.js',
       'modules/overtime/vendor/exceljs.min.js', 'modules/overtime/vendor/template.js', 'modules/overtime/vendor/xlsx.full.min.js'],
-    seating: ['modules/seating/index.html',
+    seating: ['modules/seating/index.html', 'modules/seating/doc-text.js',
       'modules/seating/assets/jszip.min-CagBoWtM.js', 'modules/seating/assets/purify.es-DTc5tPJo.js',
       'modules/seating/assets/index-DzGZTwiA.css', 'modules/seating/assets/xlsx-Byz4pbRB.js',
       'modules/seating/assets/index.es-DrayDiF1.js', 'modules/seating/assets/index-CswYYwQg.js',
