@@ -340,7 +340,7 @@
   function isZip(d) { return d.length > 4 && d[0] === 0x50 && d[1] === 0x4B && d[2] === 0x03 && d[3] === 0x04; }
 
   /**
-   * @returns {{kind:'docx'|'text', text?:string}}
+   * @returns kind: 'zip' | 'excel' | 'text'；附 subtype / text
    *  kind==='docx' → 这其实是 docx 压缩包（新版 WPS 的 .wps 常这样），改后缀交给应用自己解
    */
   function extract(d) {
