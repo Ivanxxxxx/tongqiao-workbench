@@ -311,6 +311,30 @@
     return clean(s.replace(/^\uFEFF/, ''));
   }
 
+  /* ==================== 容器类型嗅探 ==================== */
+  // zip：看本地头里的明文文件名，判断是 docx 还是 xlsx
+  function sniffZip(d) {
+    var n = Math.min(d.length, 262144), CH = 8192, parts = [];
+    for (var i = 0; i < n; i += CH) {
+      parts.push(String.fromCharCode.apply(null, Array.prototype.slice.call(d.subarray(i, Math.min(n, i + CH)))));
+    }
+    var s = parts.join('');
+    if (s.indexOf('word/document.xml') >= 0) return 'docx';
+    if (s.indexOf('xl/workbook.xml') >= 0) return 'xlsx';
+    return 'zip';
+  }
+
+  // OLE：看有没有 WordDocument / Workbook 流（.et 就是 OLE 包的 BIFF）
+  function classifyOle(d) {
+    try {
+      var f = cfb(d);
+      var names = f.entries.map(function (e) { return e.name; });
+      if (names.indexOf('WordDocument') >= 0 || names.indexOf('WpsDocument') >= 0) return 'word';
+      if (names.indexOf('Workbook') >= 0 || names.indexOf('Book') >= 0) return 'excel';
+    } catch (e) { /* ignore */ }
+    return 'ole';
+  }
+
   /* ==================== 对外 ==================== */
   function isOle(d) { return d.length > 8 && d[0] === 0xD0 && d[1] === 0xCF && d[2] === 0x11 && d[3] === 0xE0; }
   function isZip(d) { return d.length > 4 && d[0] === 0x50 && d[1] === 0x4B && d[2] === 0x03 && d[3] === 0x04; }
@@ -320,9 +344,10 @@
    *  kind==='docx' → 这其实是 docx 压缩包（新版 WPS 的 .wps 常这样），改后缀交给应用自己解
    */
   function extract(d) {
-    if (isZip(d)) return { kind: 'docx', text: '' };
+    if (isZip(d)) return { kind: 'zip', subtype: sniffZip(d) };
 
     if (isOle(d)) {
+      if (classifyOle(d) === 'excel') return { kind: 'excel' };   // .et / 后缀写错的表格
       try {
         var t = wordText(d);
         if (t && t.replace(/\s/g, '').length >= 2) return { kind: 'text', text: t };
@@ -341,7 +366,7 @@
     throw new Error('文件格式无法识别');
   }
 
-  var api = { extract: extract, wordText: wordText, salvage: salvage, rtfText: rtfText,
+  var api = { extract: extract, sniffZip: sniffZip, classifyOle: classifyOle, wordText: wordText, salvage: salvage, rtfText: rtfText,
     htmlText: htmlText, plainText: plainText, isOle: isOle, isZip: isZip, _cfb: cfb };
 
   if (typeof module === 'object' && module.exports) module.exports = api;
