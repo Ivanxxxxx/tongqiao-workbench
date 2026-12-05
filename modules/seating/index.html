@@ -592,52 +592,64 @@
         bottom: calc(var(--tq-zone) + 54px);
       }
 
-      /* ---------- 5. 桌面折叠顶栏 ---------- */
-      html.tq-hdr-fold .app-shell > header {
-        display: none;
+      /* ---------- 5. 顶栏折叠按钮：就放在顶栏里，不再飘在画布上 ---------- */
+      .app-shell > header {
+        position: relative;
       }
-      .tq-fold-bar {
-        position: fixed;
-        right: 14px;
-        z-index: 44;
-        display: flex;
-        align-items: center;
-        gap: 6px;
+      /* 收起后顶栏不消失，只留一条细条＋展开按钮，所以永远有地方点回来 */
+      html:not(.tq-m).tq-hdr-fold .app-shell > header {
+        display: block !important;
+        height: 36px;
+        min-height: 36px;
+        overflow: hidden;
+        border-bottom: 1px solid var(--line, #e8e3d9);
       }
-      .tq-fold-bar button {
+      html:not(.tq-m).tq-hdr-fold .app-shell > header > div {
+        display: none !important;
+      }
+      .tq-hdr-toggle,
+      .tq-hdr-mini {
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        height: 34px;
-        padding: 0 13px;
+        height: 26px;
+        padding: 0 9px;
         border: 1px solid var(--line-strong, #d6d3d1);
-        border-radius: 999px;
+        border-radius: 8px;
         background: var(--surface, #fff);
         color: var(--ink, #1c1917);
         font-family: inherit;
-        font-size: 12px;
+        font-size: 11px;
         font-weight: 600;
         line-height: 1;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
         cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
         transition: background 0.15s, border-color 0.15s, color 0.15s;
       }
-      .tq-fold-bar button svg {
-        width: 13px;
-        height: 13px;
+      .tq-hdr-toggle svg,
+      .tq-hdr-mini svg {
+        width: 12px;
+        height: 12px;
         flex: 0 0 auto;
       }
-      .tq-fold-bar button:hover {
+      .tq-hdr-toggle:hover,
+      .tq-hdr-mini:hover {
         border-color: var(--accent, #b04a3a);
         color: var(--accent, #b04a3a);
       }
-      .tq-fold-bar button.on {
-        background: var(--accent, #b04a3a);
-        border-color: var(--accent, #b04a3a);
-        color: #fff;
+      .tq-hdr-mini {
+        position: absolute;
+        right: 12px;
+        top: 4px;
+        z-index: 2;
       }
-      html.tq-sheet-open .tq-fold-bar {
+      html:not(.tq-hdr-fold) .tq-hdr-mini {
         display: none;
+      }
+      html.tq-hdr-fold .tq-hdr-toggle,
+      html.tq-m .tq-hdr-toggle,
+      html.tq-m .tq-hdr-mini {
+        display: none !important;
       }
     </style>
     <script>
@@ -739,6 +751,14 @@
         var pts = {}, pinch = null, pinchRaf = 0, pend = null;
 
         function cvEl() { return document.querySelector('[data-canvas]'); }
+        function getZoom() {
+          try {
+            var z = window.__TQ_GET && window.__TQ_GET().zoom;
+            if (typeof z === 'number' && z > 0) return z;
+          } catch (e) {}
+          var x = readX();
+          return x ? x.z : 1;
+        }
         function readX() {
           var c = cvEl(); var cap = c && c.querySelector('[data-capture]');
           if (!cap) return null;
@@ -766,6 +786,13 @@
           return false;
         }
         function setZoom(z) {
+          z = Math.min(2, Math.max(0.12, Number(z) || 1));
+          // 首选直接写应用状态：iOS 上合成 wheel 事件经常不触发 React 的 onWheel，
+          // 之前捏合只能靠它，所以一上手就跳到 200%。直接 set 最稳。
+          if (typeof window.__TQ_SET === 'function' && typeof window.__TQ_GET === 'function') {
+            window.__TQ_SET({ zoom: z });
+            return;
+          }
           var c = cvEl(); if (!c) return;
           window.__TQZ = z;
           try {
@@ -774,7 +801,12 @@
             try { c.dispatchEvent(new Event('wheel', { bubbles: true })); } catch (e2) {}
           }
           window.__TQZ = null;
+          // 这次 wheel 会让编译产物暴露 setter，立刻补一次精确设置
+          if (typeof window.__TQ_SET === 'function') window.__TQ_SET({ zoom: z });
         }
+        function warmZoom() { setZoom(getZoom()); }
+        setTimeout(warmZoom, 200);
+        setTimeout(warmZoom, 900);
         function twoPts() {
           var ks = Object.keys(pts);
           if (ks.length < 2) return null;
@@ -785,13 +817,12 @@
         window.__tqSetZoom = setZoom;
         function pinchStart() {
           var pair = twoPts(); if (!pair) return false;
-          var x = readX(); if (!x) return false;
-          pinch = {
-            d0: Math.max(1, Math.hypot(pair[1].x - pair[0].x, pair[1].y - pair[0].y)),
-            mx0: (pair[0].x + pair[1].x) / 2, my0: (pair[0].y + pair[1].y) / 2,
-            z0: x.z, px0: x.x, py0: x.y
-          };
           cleanup();
+          var z0 = getZoom();
+          pinch = {
+            d0: 0, z0: z0, lastZ: z0,
+            mx0: 0, my0: 0, px0: 0, py0: 0
+          };
           var c = cvEl();
           if (c) {
             // 掐掉应用自己的单指平移，否则两只手会各推一次、画面乱跳
@@ -804,7 +835,24 @@
           var pair = twoPts(); if (!pair) return;
           var d = Math.max(1, Math.hypot(pair[1].x - pair[0].x, pair[1].y - pair[0].y));
           var mx = (pair[0].x + pair[1].x) / 2, my = (pair[0].y + pair[1].y) / 2;
-          var z = Math.min(2, Math.max(0.12, pinch.z0 * d / pinch.d0));
+          // 基准放在「两指都动起来」的第一帧量，避免第二根手指落下点太近导致 d0≈0 → 一动就顶到 200%
+          if (!pinch.d0) {
+            if (d < 12) return;
+            var x = readX() || { x: 0, y: 0 };
+            pinch.d0 = d;
+            pinch.mx0 = mx; pinch.my0 = my;
+            pinch.px0 = x.x; pinch.py0 = x.y;
+            pinch.lastZ = pinch.z0;
+            return;
+          }
+          // 一次手势最多放大到 2.2 倍 / 缩小到 0.45 倍：手指落点再近也不会一动就顶到 200%，
+          // 想继续放大松手再捏一次即可，符合手机看图/地图的常识。
+          var target = Math.min(pinch.z0 * 2.2, Math.max(pinch.z0 * 0.45, pinch.z0 * d / pinch.d0));
+          target = Math.min(2, Math.max(0.12, target));
+          // 每帧最多变 12%，张开过程连续平滑
+          var z = Math.min(pinch.lastZ * 1.12, Math.max(pinch.lastZ / 1.12, target));
+          z = Math.min(2, Math.max(0.12, z));
+          pinch.lastZ = z;
           pend = {
             x: mx - (pinch.mx0 - pinch.px0) * z / pinch.z0,
             y: my - (pinch.my0 - pinch.py0) * z / pinch.z0,
@@ -1262,6 +1310,8 @@
 
         /* ---------- 给应用自带的几个块打标记（结构选择器太脆，用类名更稳） ---------- */
         function tagParts() {
+          // React 首屏可能比注入脚本晚，顶栏出现后再补挂折叠按钮（只挂一次）
+          if (!document.querySelector('.tq-hdr-mini')) mountFold();
           var cv = document.querySelector('[data-canvas]');
           if (cv) {
             var strip = cv.previousElementSibling;
@@ -1409,49 +1459,45 @@
           bar.appendChild(b);
           return b;
         }
-        /* 桌面：保留「顶栏」折叠开关，位置贴在右下角缩放条上方 */
+        /* 桌面：折叠按钮就嵌在顶栏右侧；顶栏收起后留一条细条，按钮仍在顶栏上 */
+        var foldBtns = [];
         function mountFold() {
-          if (document.querySelector('.tq-fold-bar')) return;
-          var bar2 = document.createElement('div');
-          bar2.className = 'tq-fold-bar';
-          var btn = document.createElement('button');
-          btn.type = 'button';
-          btn.setAttribute('data-tq', 'hdr');
-          btn.addEventListener('click', function (e) { e.stopPropagation(); window.__tqHdr.toggle(); });
-          bar2.appendChild(btn);
-          document.body.appendChild(bar2);
-          function place() {
-            var fit = null, bs = document.querySelectorAll('button');
-            for (var i = 0; i < bs.length; i++) { if ((bs[i].textContent || '').trim() === '适应') { fit = bs[i]; break; } }
-            var bottom = 58;
-            if (fit) {
-              var el = fit.parentElement, hop = 0;
-              while (el && el !== document.body && hop < 6) {
-                var cs = getComputedStyle(el);
-                if (cs.position === 'absolute' && (el.className || '').toString().indexOf('dock') >= 0) {
-                  bottom = Math.round(window.innerHeight - el.getBoundingClientRect().top + 8);
-                  break;
-                }
-                el = el.parentElement; hop++;
-              }
-              if (bottom < 8) bottom = 8;
-            }
-            btn.style.position = 'relative';
-            bar2.style.bottom = bottom + 'px';
+          var header = document.querySelector('.app-shell > header');
+          if (!header || document.querySelector('.tq-hdr-mini')) return;
+          function make(cls) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = cls;
+            b.setAttribute('data-tq', 'hdr');
+            b.addEventListener('click', function (e) { e.stopPropagation(); window.__tqHdr.toggle(); });
+            foldBtns.push(b);
+            return b;
           }
+          var inline = make('tq-hdr-toggle');
+          // 第一行的右侧按钮组（应用里带 ml-auto）最前面，跟「撤销/保存/导出」并排
+          var row = null;
+          for (var i = 0; i < header.children.length; i++) {
+            if (header.children[i].tagName === 'DIV') { row = header.children[i]; break; }
+          }
+          if (row) {
+            var group = row.children[row.children.length - 1];
+            if (group && group.tagName === 'DIV' && (group.className || '').indexOf('ml-auto') >= 0) {
+              group.insertBefore(inline, group.firstChild);
+            } else row.appendChild(inline);
+          } else header.appendChild(inline);
+          header.appendChild(make('tq-hdr-mini'));
           function sync() {
-            btn.innerHTML = (st.hdr
-              ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>'
-              : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>') + '<span>顶栏</span>';
-            btn.classList.toggle('on', st.hdr);
-            btn.title = st.hdr ? '展开顶部工具栏' : '收起顶部工具栏（画布变高）';
-            place();
+            var up = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>';
+            var down = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+            for (var i = 0; i < foldBtns.length; i++) {
+              var b = foldBtns[i], mini = b.classList.contains('tq-hdr-mini');
+              b.innerHTML = (st.hdr ? down : up) + '<span>' + (st.hdr ? '展开工具栏' : '收起工具栏') + '</span>';
+              b.title = st.hdr ? '展开顶部工具栏' : '收起顶部工具栏（画布更高）';
+              b.setAttribute('aria-label', b.title);
+            }
           }
           window.__tqFoldSync = sync;
           sync();
-          window.addEventListener('resize', place);
-          window.addEventListener('orientationchange', function () { setTimeout(place, 260); });
-          var n = 0, t = setInterval(function () { place(); if (++n > 12) clearInterval(t); }, 300);
         }
 
         /* 工具面板：把原顶栏/名单底部那堆按钮收成方格，点一下就是点原按钮，逻辑零改动 */
@@ -1525,10 +1571,15 @@
           });
           tabs.fit = mkTab('fit', '全览', ICO.fit, function () { if (!clickFit()) toast('画布还没准备好'); });
           tabs.tool = mkTab('tool', '工具', ICO.tool, function () {
+            // 完整工具栏正开着 → 再点「工具」就收起它（之前藏回去没入口）
+            if (html.classList.contains('tq-hdron')) {
+              window.__tqHdr.set(true);
+              closeTools();
+              return;
+            }
             var open = html.classList.contains('tq-tools-open');
             html.classList.remove('tq-sheet-open');
             html.classList.toggle('tq-tools-open', !open);
-            if (open) html.classList.remove('tq-hdron'), window.__tqHdr.set(true);
             syncTab();
           });
           document.body.appendChild(bar);
