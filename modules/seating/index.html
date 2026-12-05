@@ -651,6 +651,80 @@
       html.tq-m .tq-hdr-mini {
         display: none !important;
       }
+
+      /* ---------- 6. 场地管理（一场宴会一套名单，一个场地一套布局） ---------- */
+      .tq-venue-trigger {
+        display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px;
+        border: 1px solid var(--line-strong, #d6d3d1); border-radius: 8px;
+        background: var(--surface, #fff); color: var(--ink, #1c1917);
+        font-family: inherit; font-size: 11px; font-weight: 600; line-height: 1; cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .tq-venue-trigger svg { width: 12px; height: 12px; flex: 0 0 auto; }
+      .tq-venue-trigger:hover { border-color: var(--accent, #b04a3a); color: var(--accent, #b04a3a); }
+      html.tq-m .tq-venue-trigger { display: none !important; }
+      .tq-venue-mask {
+        display: none; position: fixed; inset: 0; z-index: 150;
+        align-items: center; justify-content: center; padding: 16px;
+        background: rgba(28, 25, 23, 0.42); box-sizing: border-box;
+      }
+      html.tq-venue-open .tq-venue-mask { display: flex; }
+      .tq-venue-panel {
+        display: flex; flex-direction: column; width: min(560px, 100%); max-height: 82vh;
+        background: var(--surface, #fff); border: 1px solid var(--line-strong, #d7d0c2);
+        border-radius: 16px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28); overflow: hidden;
+      }
+      .tq-venue-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 14px 16px; border-bottom: 1px solid var(--line, #e8e3d9);
+      }
+      .tq-venue-head h3 { margin: 0; font-size: 15px; color: var(--ink, #1f1c18); }
+      .tq-venue-head p { margin: 3px 0 0; font-size: 10.5px; color: var(--ink-3, #918a7e); }
+      .tq-venue-head button {
+        flex: 0 0 auto; border: 0; background: none; color: var(--ink-3, #918a7e);
+        font-family: inherit; font-size: 12px; padding: 6px 8px; cursor: pointer;
+      }
+      .tq-venue-body { padding: 14px 16px 16px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+      .tq-venue-tip {
+        margin-bottom: 12px; padding: 9px 10px; border-radius: 9px;
+        background: var(--surface-2, #fbfaf6); color: var(--ink-2, #575146);
+        font-size: 11px; line-height: 1.6;
+      }
+      .tq-venue-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+      .tq-venue-item {
+        display: flex; align-items: center; gap: 8px; padding: 9px 10px;
+        border: 1px solid var(--line, #e8e3d9); border-radius: 10px;
+        background: var(--surface-2, #fbfaf6);
+      }
+      .tq-venue-item.on { border-color: var(--accent, #b04a3a); background: var(--accent-soft, #f8ece6); }
+      .tq-venue-meta { flex: 1 1 auto; min-width: 0; }
+      .tq-venue-meta b {
+        display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        font-size: 12.5px; color: var(--ink, #1f1c18);
+      }
+      .tq-venue-meta span { display: block; margin-top: 2px; font-size: 10px; color: var(--ink-3, #918a7e); }
+      .tq-venue-item button {
+        flex: 0 0 auto; min-width: 44px; height: 28px; padding: 0 8px;
+        border: 1px solid var(--line-strong, #d7d0c2); border-radius: 7px;
+        background: var(--surface, #fff); color: var(--ink-2, #575146);
+        font-family: inherit; font-size: 11px; cursor: pointer;
+      }
+      .tq-venue-item button.on { background: var(--accent, #b04a3a); border-color: var(--accent, #b04a3a); color: #fff; }
+      .tq-venue-form { display: grid; grid-template-columns: 1fr 120px auto; gap: 8px; }
+      .tq-venue-form input, .tq-venue-form select {
+        width: 100%; height: 36px; box-sizing: border-box; padding: 0 9px;
+        border: 1px solid var(--line-strong, #d7d0c2); border-radius: 8px;
+        background: var(--surface, #fff); color: var(--ink, #1f1c18); font-family: inherit; font-size: 12px;
+      }
+      .tq-venue-form button {
+        height: 36px; padding: 0 14px; border: 0; border-radius: 8px;
+        background: var(--accent, #b04a3a); color: #fff;
+        font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+      }
+      @media (max-width: 520px) {
+        .tq-venue-form { grid-template-columns: 1fr 1fr; }
+        .tq-venue-form button { grid-column: 1 / -1; }
+      }
     </style>
     <script>
       /* 工作台主题桥接：接收父页推送的主题令牌，把本工具 Tailwind 编译死的配色类动态覆盖，
@@ -967,6 +1041,7 @@
           setTimeout(function () { t.classList.add('out'); }, 1300);
           setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 1750);
         }
+        window.__tqToast = toast;
 
         /* ---------- 幽灵牌 ---------- */
         function makeGhost(el) {
@@ -1542,6 +1617,15 @@
             });
             grid.appendChild(b);
           });
+          var venueBtn = document.createElement('button');
+          venueBtn.type = 'button';
+          venueBtn.textContent = '场地';
+          venueBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            closeTools();
+            if (window.__tqVenue) window.__tqVenue.open();
+          });
+          grid.appendChild(venueBtn);
           var full = document.createElement('button');
           full.type = 'button';
           full.className = 'wide';
@@ -1834,6 +1918,244 @@
             // 这里别再猜——线上要现下载表格解析模块，900ms 根本还没解析完，猜就会误报。
           }).catch(function () { toast('文件读取失败'); });
         }, true);
+      })();
+    </script>
+    <script>
+      /* v19：宴会名单（一场一套）＋ 场地场景（一个场地一套布局）
+         不改 React 组件，直接经 zustand setter 读写 project：
+           · project.plans[] 每场宴会自己的 people（由编译产物 addPlan/switchPlan/ns 联动）
+           · project.venues[] 每个场地自己的桌椅/装饰/画布，编辑后自动回写
+         切换场地只换布局，按座位 id / 桌名+序号保留本场宴会的落座关系。 */
+      (function () {
+        var html = document.documentElement;
+        var KEY = 'banquet-seating-project-v1';
+        var SCENE = { round: '圆桌宴会', long: '长桌宴请', meeting: '会议室', auditorium: '大会堂' };
+        var mask = null, listBox = null, nameInp = null, sceneSel = null;
+        var suppress = false, lastSig = '', inited = false;
+
+        function toast(m) { if (window.__tqToast) window.__tqToast(m); }
+        function get() { return window.__TQ_GET ? window.__TQ_GET() : null; }
+        function project() { var s = get(); return s && s.project; }
+        function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
+        function active(p) {
+          if (!p || !p.plans || !p.plans.length) return null;
+          return p.plans.filter(function (x) { return x.id === p.activePlanId; })[0] || p.plans[0];
+        }
+        function persist(p) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) {} }
+        function setP(p) { if (window.__TQ_SET) window.__TQ_SET({ project: p }); persist(p); }
+        function newId() { return 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+        function clean(tables) {
+          (tables || []).forEach(function (t) { (t.seats || []).forEach(function (s) { s.personId = null; }); });
+          return tables;
+        }
+        function layoutSig(p, plan) {
+          var tables = (plan.tables || []).map(function (t) {
+            return {
+              id: t.id, name: t.name, shape: t.shape, x: t.x, y: t.y, w: t.w, h: t.h,
+              rotation: t.rotation, zone: t.zone,
+              seats: (t.seats || []).map(function (s) {
+                return { id: s.id, index: s.index, ax: s.ax, ay: s.ay, role: s.role, etiquette: s.etiquette };
+              })
+            };
+          });
+          return JSON.stringify({ scene: plan.scene, tables: tables, zones: plan.zones, decors: plan.decors, doors: plan.doors, canvas: p.canvas });
+        }
+        function el(tag, cls, text) {
+          var n = document.createElement(tag);
+          if (cls) n.className = cls;
+          if (text != null) n.textContent = text;
+          return n;
+        }
+
+        function createVenue() {
+          var p = project(); if (!p) return;
+          p.venues = p.venues || [];
+          var plan = active(p);
+          var name = nameInp && nameInp.value.trim() ? nameInp.value.trim() : ('场地 ' + (p.venues.length + 1));
+          var scene = sceneSel ? sceneSel.value : (plan && plan.scene) || 'round';
+          var v = {
+            id: newId(), name: name, scene: scene,
+            tables: clean(clone(plan && plan.tables) || []),
+            zones: clone(plan && plan.zones) || [],
+            decors: clone(plan && plan.decors) || [],
+            doors: clone(plan && plan.doors) || [],
+            canvas: clone(p.canvas) || { w: 1600, h: 1000 },
+            updatedAt: Date.now()
+          };
+          p.venues.push(v);
+          p.activeVenueId = v.id;
+          if (plan) { plan.venueId = v.id; plan.scene = v.scene; }
+          setP(p);
+          if (nameInp) nameInp.value = '';
+          renderList();
+          toast('已新建场地：' + name + '，布局会自动保存');
+        }
+
+        function applyVenue(id) {
+          var p = project(); if (!p || !p.venues) return false;
+          var v = p.venues.filter(function (x) { return x.id === id; })[0];
+          var plan = active(p); if (!v || !plan) return false;
+          // 先记下当前宴会每个座位的落座人：换场地不换人
+          var byId = {}, byKey = {};
+          (plan.tables || []).forEach(function (t) {
+            (t.seats || []).forEach(function (s, i) {
+              if (s.personId) { byId[s.id] = s.personId; byKey[(t.name || '') + '#' + i] = s.personId; }
+            });
+          });
+          var np = clone(p);
+          var npPlan = active(np);
+          npPlan.tables = clone(v.tables) || [];
+          npPlan.zones = clone(v.zones) || [];
+          npPlan.decors = clone(v.decors) || [];
+          npPlan.doors = clone(v.doors) || [];
+          npPlan.scene = v.scene;
+          npPlan.venueId = v.id;
+          npPlan.tables.forEach(function (t) {
+            (t.seats || []).forEach(function (s, i) {
+              var pid = byId[s.id] || byKey[(t.name || '') + '#' + i];
+              if (pid) s.personId = pid;
+            });
+          });
+          if (v.canvas) np.canvas = clone(v.canvas);
+          np.activeVenueId = v.id;
+          suppress = true;
+          setP(np);
+          lastSig = layoutSig(np, npPlan);
+          setTimeout(function () { suppress = false; }, 600);
+          if (window.__tqFit) setTimeout(window.__tqFit, 280);
+          return true;
+        }
+
+        function renameVenue(id) {
+          var p = project(); var v = p && p.venues && p.venues.filter(function (x) { return x.id === id; })[0];
+          if (!v) return;
+          var n = window.prompt('场地名称', v.name);
+          if (!n || !n.trim()) return;
+          v.name = n.trim(); v.updatedAt = Date.now();
+          setP(p); renderList(); toast('已改名');
+        }
+
+        function deleteVenue(id) {
+          var p = project(); if (!p || !p.venues || p.venues.length <= 1) { toast('至少保留一个场地'); return; }
+          var rest = p.venues.filter(function (x) { return x.id !== id; });
+          var was = p.activeVenueId === id;
+          p.venues = rest;
+          p.plans.forEach(function (pl) { if (pl.venueId === id) pl.venueId = rest[0].id; });
+          setP(p);
+          if (was) applyVenue(rest[0].id);
+          renderList(); toast('场地已删除');
+        }
+
+        function renderList() {
+          var p = project(); if (!p || !listBox) return;
+          listBox.innerHTML = '';
+          (p.venues || []).forEach(function (v) {
+            var on = v.id === p.activeVenueId;
+            var row = el('div', 'tq-venue-item' + (on ? ' on' : ''));
+            var meta = el('div', 'tq-venue-meta');
+            meta.appendChild(el('b', '', v.name));
+            meta.appendChild(el('span', '', (SCENE[v.scene] || v.scene || '圆桌宴会') + ' · ' + ((v.tables || []).length) + ' 桌 · 自动保存'));
+            row.appendChild(meta);
+            var sw = el('button', on ? 'on' : '', on ? '当前' : '切换');
+            sw.onclick = function () {
+              if (on) { toast('正在使用这个场地'); return; }
+              if (applyVenue(v.id)) { closePanel(); toast('已切换到场地：' + v.name); }
+            };
+            row.appendChild(sw);
+            var rn = el('button', '', '改名');
+            rn.onclick = function () { renameVenue(v.id); };
+            row.appendChild(rn);
+            var del = el('button', '', '删除');
+            del.onclick = function () { deleteVenue(v.id); };
+            row.appendChild(del);
+            listBox.appendChild(row);
+          });
+        }
+
+        function openPanel() { renderList(); html.classList.add('tq-venue-open'); }
+        function closePanel() { html.classList.remove('tq-venue-open'); }
+
+        function mount() {
+          if (document.querySelector('.tq-venue-mask')) return;
+          mask = el('div', 'tq-venue-mask');
+          var panel = el('div', 'tq-venue-panel');
+          var head = el('div', 'tq-venue-head');
+          var titleWrap = el('div', '');
+          titleWrap.appendChild(el('h3', '', '场地场景'));
+          titleWrap.appendChild(el('p', '', '一场宴会一套名单，一个场地一套桌椅布局'));
+          head.appendChild(titleWrap);
+          var x = el('button', '', '关闭');
+          x.onclick = closePanel;
+          head.appendChild(x);
+          var body = el('div', 'tq-venue-body');
+          body.appendChild(el('div', 'tq-venue-tip', '新建场地会复制当前布局；切换场地只换桌椅装饰，本场宴会的落座人不会丢。场地里的每次编辑都会自动保存。'));
+          listBox = el('div', 'tq-venue-list');
+          body.appendChild(listBox);
+          var form = el('div', 'tq-venue-form');
+          nameInp = document.createElement('input');
+          nameInp.type = 'text';
+          nameInp.placeholder = '新场地名称';
+          sceneSel = document.createElement('select');
+          Object.keys(SCENE).forEach(function (k) {
+            var o = document.createElement('option'); o.value = k; o.textContent = SCENE[k]; sceneSel.appendChild(o);
+          });
+          var add = el('button', '', '新建场地');
+          add.onclick = createVenue;
+          form.appendChild(nameInp); form.appendChild(sceneSel); form.appendChild(add);
+          body.appendChild(form);
+          panel.appendChild(head); panel.appendChild(body);
+          mask.appendChild(panel);
+          mask.addEventListener('click', function (e) { if (e.target === mask) closePanel(); });
+          document.body.appendChild(mask);
+
+          // 桌面：场地按钮放在顶栏右侧（手机上走底部「工具 → 场地」）
+          var header = document.querySelector('.app-shell > header');
+          if (header && header.children.length) {
+            var row = header.children[0];
+            var group = row && row.children[row.children.length - 1];
+            var btn = el('button', 'tq-venue-trigger');
+            btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6"/></svg><span>场地</span>';
+            btn.onclick = function (e) { e.stopPropagation(); openPanel(); };
+            if (group && group.tagName === 'DIV') group.insertBefore(btn, group.firstChild);
+            else header.appendChild(btn);
+          }
+        }
+
+        function autoSave() {
+          if (suppress || !window.__TQ_GET) return;
+          var p = project(); if (!p || !p.venues || !p.venues.length) return;
+          var plan = active(p); if (!plan) return;
+          var v = p.venues.filter(function (x) { return x.id === (p.activeVenueId || plan.venueId); })[0];
+          if (!v) return;
+          var sig = layoutSig(p, plan);
+          if (sig === lastSig) return;
+          lastSig = sig;
+          v.tables = clean(clone(plan.tables) || []);
+          v.zones = clone(plan.zones) || [];
+          v.decors = clone(plan.decors) || [];
+          v.doors = clone(plan.doors) || [];
+          v.canvas = clone(p.canvas);
+          v.scene = plan.scene;
+          v.updatedAt = Date.now();
+          setP(p);   // 同一 project 引用：只落盘，不打断正在拖桌子的 React 渲染
+        }
+
+        function boot() {
+          if (!window.__TQ_SET || !window.__TQ_GET) { setTimeout(boot, 120); return; }
+          if (inited) return;
+          inited = true;
+          mount();
+          var p = project(), pl = active(p);
+          if (p && pl) lastSig = layoutSig(p, pl);
+          setInterval(autoSave, 900);
+        }
+        window.__tqVenue = {
+          open: openPanel, close: closePanel, create: createVenue,
+          switchTo: applyVenue, rename: renameVenue, remove: deleteVenue,
+          list: function () { var p = project(); return p && p.venues ? clone(p.venues) : []; },
+          current: function () { var p = project(); return p && p.activeVenueId; }
+        };
+        boot();
       })();
     </script>
   </head>
