@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<!-- build: v17.0 排座移动端 App 化 + 名单支持 doc/wps/et（云端/GitHub 双发布） -->
+<!-- build: v18.0 捏合缩放防跳 + 顶栏折叠归位 + 刷新留在当前页（云端/GitHub 双发布） -->
 <html lang="zh-CN" data-theme="sakura">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
 <title>统侨科工作台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23e07ba4'/%3E%3Cpath d='M17 26h13v21H17zM34 18h13v29H34z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=23">
+<link rel="stylesheet" href="styles.css?v=24">
 </head>
 <body>
 <div class="app">
@@ -51,7 +51,7 @@
     <!-- 内置工具视图：工具在工作台内部运行，不跳外链、不遮挡 -->
     <section class="tool-view" id="toolView" hidden>
       <div class="tool-head">
-        <button class="tool-back" id="toolBack" type="button">
+        <button class="tool-back" id="toolBack" type="button" title="返回工作台" aria-label="返回工作台">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
           <span>返回工作台</span>
         </button>
@@ -73,6 +73,6 @@
 <script src="cloud.js?v=17"></script>
 <script src="vendor/jszip.min.js?v=17"></script>
 <script src="native/backup.js?v=17"></script>
-<script src="app.js?v=23"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>
