@@ -212,7 +212,7 @@
       });
     }).then(function (res) {
       if (res.changed) {
-        applyTheme(); renderNav('home'); route('home');
+        applyTheme(); route(currentRoute);   // 云端更新后留在当前页，别把人踢回首页
         // 若工具已打开，重载对应视图让模块读到云端最新数据
         if (currentFrame && res.ot && currentFrame.getAttribute('data-id') === 'seating') {
           currentFrame.src = currentFrame.src.split('&sync=')[0] + '&sync=' + Date.now();
@@ -300,8 +300,11 @@
 
   // ---------- 路由 ----------
   var currentFrame = null;
+  var currentRoute = 'home';
   function route(view) {
     stopSort();
+    currentRoute = view;
+    try { sessionStorage.setItem('tq_last_route', view); } catch (e) {}
     var tool = cfg.tools.filter(function (t) { return t.id === view; })[0];
     if (tool) { showTool(tool); return; }   // 内置工具：工作台内部运行
     hideTool();
@@ -333,7 +336,7 @@
   function loadScript(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=23';
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=24';
       s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
       document.head.appendChild(s);
     });
@@ -391,7 +394,7 @@
         target.setAttribute('data-id', tool.id);
         target.setAttribute('title', tool.name);
         target.setAttribute('allow', 'clipboard-write; fullscreen');
-        target.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=19';
+        target.src = tool.path + (tool.path.indexOf('?') >= 0 ? '&' : '?') + 'v=20';
         target.addEventListener('load', function () { setTimeout(pushThemeToTools, 120); });
         // 窄屏不再强制最小宽度（工具自身已做手机/平板适配），否则手机页面会被撑出横向滚动
         if (TOOL_MIN_WIDTH[tool.id] && window.innerWidth >= TOOL_MIN_WIDTH[tool.id]) {
@@ -1252,9 +1255,15 @@
   });
 
   // ---------- 启动 ----------
+  // 刷新后回到上次所在页面（工具里刷新就还在工具里），只在本标签页会话内记住
+  var startView = 'home';
+  try { startView = sessionStorage.getItem('tq_last_route') || 'home'; } catch (e) {}
+  var validViews = ['home', 'tools', 'calendar', 'contacts', 'todo', 'links', 'note']
+    .concat(cfg.tools.map(function (t) { return t.id; }));
+  if (validViews.indexOf(startView) < 0) startView = 'home';
   applyTheme();
   renderNav('home');
-  route('home');
+  route(startView);
   $('#btnTheme').onclick = function () { openDrawer('theme'); };
   $('#btnCustom').onclick = function () { openDrawer('basic'); };
   // 云服务异步同步（不影响首屏）：本地先渲染，云端数据到达后再增量更新
