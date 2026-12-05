@@ -1667,7 +1667,7 @@
       })();
     </script>
 
-    <script src="./doc-text.js?v=1"></script>
+    <script src="./doc-text.js?v=2"></script>
     <script>
       /* ===== 上传名单：支持 .doc / .wps / .rtf（含伪装成 .doc 的 HTML、纯文本） =====
          应用原生只吃 .docx / .xlsx / .xls / .csv / .txt，.doc 和 .wps 是 OLE 复合文档，
@@ -1676,8 +1676,8 @@
            · 真 OLE 的 → 解析出纯文本 → 造一个 .txt 交回给应用
          应用的解析逻辑和 UI 一行都没动。 */
       (function () {
-        var ACCEPT = '.docx,.doc,.wps,.rtf,.xlsx,.xls,.csv,.txt';
-        var OURS = /\.(doc|wps|wpt|dot|rtf)$/i;
+        var ACCEPT = '.docx,.doc,.wps,.wpt,.rtf,.et,.ett,.xlsx,.xls,.csv,.txt';
+        var OURS = /\.(doc|wps|wpt|dot|rtf|et|ett)$/i;
 
         function toast(msg) {
           if (!msg) return;
@@ -1766,9 +1766,14 @@
             }
 
             var out;
-            if (res.kind === 'docx') {
-              // 新版 WPS 的 .wps 其实就是 docx 压缩包，改个后缀就行
-              out = new File([buf], base + '.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+            if (res.kind === 'zip') {
+              // 新版 WPS 的 .wps / .et 其实就是 docx、xlsx 压缩包，改个后缀交给应用
+              out = res.subtype === 'xlsx'
+                ? new File([buf], base + '.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+                : new File([buf], base + '.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+            } else if (res.kind === 'excel') {
+              // .et 或后缀写错的表格：老式 BIFF8，当成 .xls 交回去
+              out = new File([buf], base + '.xls', { type: 'application/vnd.ms-excel' });
             } else {
               var text = res.text || '';
               if (text.replace(/\s/g, '').length < 2) { toast('这个文档里没读到文字'); return; }
