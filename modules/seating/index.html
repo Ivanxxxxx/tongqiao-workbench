@@ -467,13 +467,64 @@
       html.tq-sheet-open .tq-zoom {
         display: none !important;
       }
-      .tq-zoom span {
-        min-width: 42px;
-        text-align: center;
+      .tq-zoom .tq-pct {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 48px;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--ink-2, #575146);
+        font-family: inherit;
         font-size: 11px;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
-        color: var(--ink-2, #575146);
+        cursor: pointer;
+      }
+      .tq-zoom .tq-pct:active {
+        color: var(--accent, #b04a3a);
+        background: var(--surface-2, #fbfaf6);
+      }
+      /* 百分比档位菜单：必须挂在胶囊外面，胶囊是 overflow:hidden */
+      .tq-zoom-menu {
+        display: none;
+        position: fixed;
+        right: 12px;
+        bottom: calc(var(--tq-zone, 56px) + 50px);
+        z-index: 66;
+        min-width: 96px;
+        padding: 5px;
+        border: 1px solid var(--line-strong, #d7d0c2);
+        border-radius: 12px;
+        background: var(--surface, #fff);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+      }
+      .tq-zoom-menu.on {
+        display: block;
+      }
+      .tq-zoom-menu button {
+        display: block;
+        width: 100%;
+        height: 32px;
+        border: 0;
+        border-radius: 7px;
+        background: none;
+        color: var(--ink, #1c1917);
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        text-align: center;
+        cursor: pointer;
+      }
+      .tq-zoom-menu button:active {
+        background: var(--surface-2, #fbfaf6);
+        color: var(--accent, #b04a3a);
+      }
+      html.tq-tools-open .tq-zoom-menu,
+      html.tq-sheet-open .tq-zoom-menu {
+        display: none !important;
       }
 
       /* 名单面板：竖屏＝底部抽屉，横屏＝左侧抽屉；两种都不再挤压画布 */
@@ -861,22 +912,22 @@
         }
         function setZoom(z) {
           z = Math.min(2, Math.max(0.12, Number(z) || 1));
-          // 首选直接写应用状态：iOS 上合成 wheel 事件经常不触发 React 的 onWheel，
-          // 之前捏合只能靠它，所以一上手就跳到 200%。直接 set 最稳。
+          // 直接写应用状态：iOS 上合成 wheel 事件经常不触发 React 的 onWheel。
           if (typeof window.__TQ_SET === 'function' && typeof window.__TQ_GET === 'function') {
             window.__TQ_SET({ zoom: z });
-            return;
+          } else {
+            var c = cvEl(); if (!c) return;
+            window.__TQZ = z;
+            try {
+              c.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true, cancelable: true }));
+            } catch (e) {
+              try { c.dispatchEvent(new Event('wheel', { bubbles: true })); } catch (e2) {}
+            }
+            window.__TQZ = null;
+            if (typeof window.__TQ_SET === 'function') window.__TQ_SET({ zoom: z });
           }
-          var c = cvEl(); if (!c) return;
-          window.__TQZ = z;
-          try {
-            c.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true, cancelable: true }));
-          } catch (e) {
-            try { c.dispatchEvent(new Event('wheel', { bubbles: true })); } catch (e2) {}
-          }
-          window.__TQZ = null;
-          // 这次 wheel 会让编译产物暴露 setter，立刻补一次精确设置
-          if (typeof window.__TQ_SET === 'function') window.__TQ_SET({ zoom: z });
+          // 百分比必须跟着实时变，不能等抬手后再同步
+          if (window.__tqUpdatePct) window.__tqUpdatePct();
         }
         function warmZoom() { setZoom(getZoom()); }
         setTimeout(warmZoom, 200);
@@ -889,6 +940,8 @@
         // 给外壳脚本用（「全览」要精确设置平移+缩放）
         window.__tqSetPan = setPan;
         window.__tqSetZoom = setZoom;
+        window.__tqGetZoom = getZoom;
+        window.__tqReadX = readX;
         function pinchStart() {
           var pair = twoPts(); if (!pair) return false;
           cleanup();
@@ -911,7 +964,8 @@
           var mx = (pair[0].x + pair[1].x) / 2, my = (pair[0].y + pair[1].y) / 2;
           // 基准放在「两指都动起来」的第一帧量，避免第二根手指落下点太近导致 d0≈0 → 一动就顶到 200%
           if (!pinch.d0) {
-            if (d < 12) return;
+            // 两指靠得太近时比例失真，等张开到 40px 再取基准
+            if (d < 40) return;
             var x = readX() || { x: 0, y: 0 };
             pinch.d0 = d;
             pinch.mx0 = mx; pinch.my0 = my;
@@ -919,14 +973,12 @@
             pinch.lastZ = pinch.z0;
             return;
           }
-          // 一次手势最多放大到 2.2 倍 / 缩小到 0.45 倍：手指落点再近也不会一动就顶到 200%，
-          // 想继续放大松手再捏一次即可，符合手机看图/地图的常识。
-          var target = Math.min(pinch.z0 * 2.2, Math.max(pinch.z0 * 0.45, pinch.z0 * d / pinch.d0));
+          // 一次手势最多放到 3 倍 / 缩到 0.4 倍：从 33% 能一路捏到 99%，
+          // 想更大松手再捏一次；不会像以前那样两指一睁就顶死 200%。
+          var target = Math.min(pinch.z0 * 3, Math.max(pinch.z0 * 0.4, pinch.z0 * d / pinch.d0));
           target = Math.min(2, Math.max(0.12, target));
-          // 每帧最多变 12%，张开过程连续平滑
-          var z = Math.min(pinch.lastZ * 1.12, Math.max(pinch.lastZ / 1.12, target));
+          var z = Math.min(pinch.lastZ * 1.2, Math.max(pinch.lastZ / 1.2, target));
           z = Math.min(2, Math.max(0.12, z));
-          pinch.lastZ = z;
           pend = {
             x: mx - (pinch.mx0 - pinch.px0) * z / pinch.z0,
             y: my - (pinch.my0 - pinch.py0) * z / pinch.z0,
@@ -938,6 +990,9 @@
             if (!pend) return;
             setPan(pend);
             setZoom(pend.z);
+            // 限幅按「真正渲染的那一帧」计，不是按 pointermove 次数计：
+            // 一帧里来 3 个 move 事件也只放大 20%，不会累积成跳变
+            pinch.lastZ = pend.z;
             pend = null;
           });
         }
@@ -1404,7 +1459,7 @@
           minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>',
           plus2: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'
         };
-        var bar = null, tabs = {}, dot = null, zoomBox = null, zoomPct = null;
+        var bar = null, tabs = {}, dot = null, zoomBox = null, zoomPct = null, pctMenu = null;
 
         function setPan(p) { return window.__tqSetPan ? window.__tqSetPan(p) : false; }
         function setZoom(z) { if (window.__tqSetZoom) window.__tqSetZoom(z); }
@@ -1414,18 +1469,20 @@
         }
 
         function findBtn(txt) {
-          var bs = document.querySelectorAll('button');
+          var bs = document.querySelectorAll('button'), key = txt.replace(/\s+/g, '');
           for (var i = 0; i < bs.length; i++) {
-            if ((bs[i].textContent || '').replace(/\s+/g, '').indexOf(txt.replace(/\s+/g, '')) === 0) return bs[i];
+            var s = (bs[i].textContent || '').replace(/\s+/g, '');
+            // 应用的「放大/缩小」是纯图标按钮，文字在 title 上，只查 textContent 永远找不到
+            if (s.indexOf(key) === 0 || (bs[i].getAttribute('title') || '') === txt) return bs[i];
           }
           return null;
         }
         function hdrBtn() { return findBtn('适应') || null; }
         function clickFit() {
           var off = (html.classList.contains('tq-land') && html.classList.contains('tq-sheet-open')) ? sideW() : 0;
+          // 不再退回点应用的「适应」：那会把应用自己的 fit 再跑一遍，
+          // 连点时两次 fit 叠加，表现就是「点一下放大一点点」。
           if (fitContent(off)) { setTimeout(syncTab, 60); return true; }
-          var b = hdrBtn();
-          if (b) { b.click(); setTimeout(syncTab, 60); return true; }   // 兜底：画布还没内容时用应用自己的适应
           return false;
         }
         function clickAddTable() {
@@ -1482,14 +1539,29 @@
             x: off + pad + (availW - w * z) / 2 - minX * z,
             y: pad + (availH - h * z) / 2 - minY * z
           };
+          // 幂等：已经在目标位置就直接返回，连点多少次都不会一点点漂移
+          var now = window.__tqReadX && window.__tqReadX();
+          if (now && Math.abs(now.z - z) < 0.003
+            && Math.abs(now.x - pan.x) < 1.5 && Math.abs(now.y - pan.y) < 1.5) return true;
           var ok = setPan(pan);
           setZoom(z);
           return ok;
         }
         window.__tqFit = fitContent;
         function zoomStep(dir) {
-          var b = findBtn(dir > 0 ? '放大' : '缩小');
-          if (b) b.click();
+          // 直接写状态，不再靠找按钮（图标按钮的 title 之前漏匹配，点了等于没点）
+          var z = (window.__tqGetZoom ? window.__tqGetZoom() : 1) + dir * 0.1;
+          window.__tqSetZoom(z);
+          if (window.__tqSyncBar) window.__tqSyncBar();
+        }
+        function setPct(z) {
+          z = Math.min(2, Math.max(0.12, Number(z) || 1));
+          window.__tqSetZoom(z);
+          if (z === 1) window.__tqSetPan({ x: 0, y: 0 });
+          closePctMenu();
+        }
+        function closePctMenu() {
+          if (pctMenu) pctMenu.classList.remove('on');
         }
         function openSheet(open) {
           if (open) html.classList.remove('tq-tools-open');
@@ -1521,7 +1593,13 @@
             dot.textContent = n > 99 ? '99+' : String(n);
             dot.hidden = !(n > 0);
           }
-          if (zoomPct) { var z = curZoom(); if (z) zoomPct.textContent = z + '%'; }
+          window.__tqUpdatePct = function () {
+            if (zoomPct && window.__tqGetZoom) {
+              var z = window.__tqGetZoom();
+              if (z > 0) zoomPct.textContent = Math.round(z * 100) + '%';
+            }
+          };
+          window.__tqUpdatePct();
         }
         window.__tqSyncBar = syncTab;
         function mkTab(kind, label, icon, onClick) {
@@ -1675,13 +1753,42 @@
           var out = document.createElement('button');
           out.type = 'button'; out.innerHTML = ICO.minus; out.title = '缩小';
           out.addEventListener('click', function (e) { e.stopPropagation(); zoomStep(-1); setTimeout(syncTab, 60); });
-          zoomPct = document.createElement('span');
+          zoomPct = document.createElement('button');
+          zoomPct.type = 'button';
+          zoomPct.className = 'tq-pct';
+          zoomPct.title = '点这里选缩放比例';
           zoomPct.textContent = (curZoom() || 100) + '%';
+          zoomPct.addEventListener('click', function (e) {
+            e.stopPropagation();
+            if (!pctMenu) return;
+            pctMenu.classList.toggle('on');
+          });
+          pctMenu = document.createElement('div');
+          pctMenu.className = 'tq-zoom-menu';
+          [[0.5, '50%'], [0.75, '75%'], [1, '100%'], [1.25, '125%'], ['fit', '全览']].forEach(function (it) {
+            var mb = document.createElement('button');
+            mb.type = 'button';
+            if (it[0] === 1) mb.setAttribute('data-z', '1');
+            mb.textContent = it[1];
+            mb.addEventListener('click', function (e) {
+              e.stopPropagation();
+              closePctMenu();
+              if (it[0] === 'fit') clickFit(); else setPct(it[0]);
+            });
+            pctMenu.appendChild(mb);
+          });
+          document.body.appendChild(pctMenu);
           var zin = document.createElement('button');
           zin.type = 'button'; zin.innerHTML = ICO.plus2; zin.title = '放大';
           zin.addEventListener('click', function (e) { e.stopPropagation(); zoomStep(1); setTimeout(syncTab, 60); });
           zoomBox.appendChild(out); zoomBox.appendChild(zoomPct); zoomBox.appendChild(zin);
           document.body.appendChild(zoomBox);
+          // 点胶囊和菜单以外的地方，收起档位菜单
+          document.addEventListener('pointerdown', function (e) {
+            if (!pctMenu || !pctMenu.classList.contains('on')) return;
+            var t = e.target;
+            if (t && t.closest && !t.closest('.tq-zoom-menu, .tq-pct')) closePctMenu();
+          }, true);
 
           // 数字随操作变化，低频同步一次就够（不做高频轮询，省电）
           var lastT = 0;
