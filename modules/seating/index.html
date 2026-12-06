@@ -2278,5 +2278,187 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      /* ===== PC 端快捷键（工作台注入，不改 React 逻辑）=====
+         界面上早标注了 Ctrl+Z / Ctrl+Shift+Z / Ctrl+B / Delete，但原应用没有任何
+         全局键盘监听——提示是空头支票。这里统一接管：全部通过 window.__TQ_GET()
+         调用应用原生 action，功能零损失、可撤销、与按钮完全等价。
+         同时也补齐一批高频操作的快捷键，并在「?」唤出帮助面板。 */
+      (function () {
+        var BOOT_MS = 0;
+        function store() { try { return window.__TQ_GET ? window.__TQ_GET() : null; } catch (e) { return null; } }
+        function act(name) { var s = store(); return s && typeof s[name] === 'function' ? s[name] : null; }
+        function toast(msg) { var s = store(); if (s && typeof s.notify === 'function') s.notify(msg); }
+        function activePlan() {
+          var s = store(); if (!s || !s.project) return null;
+          var p = s.project, pl = p.plans && p.plans.filter(function (x) { return x.id === p.activePlanId; })[0];
+          return pl || (p.plans && p.plans[0]) || null;
+        }
+        function isTyping(t) {
+          if (!t) return false;
+          var tag = (t.tagName || '').toLowerCase();
+          return tag === 'input' || tag === 'textarea' || tag === 'select' || t.isContentEditable;
+        }
+
+        /* ---------- 快捷键帮助面板 ---------- */
+        var HELP = [
+          ['编辑', [
+            ['Ctrl / ⌘ + Z', '撤销上一步'],
+            ['Ctrl / ⌘ + Shift + Z', '重做'],
+            ['Ctrl / ⌘ + Y', '重做（等价）'],
+            ['Delete / Backspace', '移回候场：卸下选中桌的人；未选桌则移回选中的名牌'],
+            ['Ctrl / ⌘ + D', '复制当前宴会方案'],
+            ['Ctrl / ⌘ + B', '收起 / 展开名单栏']
+          ]],
+          ['画布', [
+            ['Ctrl / ⌘ + 0', '缩放到 100%'],
+            ['Ctrl / ⌘ +  +  /  -', '放大 / 缩小 10%'],
+            ['F', '全览（一屏看全）'],
+            ['G', '显示 / 隐藏网格'],
+            ['N', '显示 / 隐藏姓名']
+          ]],
+          ['文件', [
+            ['Ctrl / ⌘ + S', '保存（自动保存已开启，这里是即时保存提示）'],
+            ['Ctrl / ⌘ + E', '导出座位表'],
+            ['Ctrl / ⌘ + I', '导入名单'],
+            ['?  （问号）', '打开 / 关闭本帮助']
+          ]]
+        ];
+        var panel = null;
+        function buildPanel() {
+          if (panel) return panel;
+          panel = document.createElement('div');
+          panel.setAttribute('data-tq-shortcuts', '1');
+          panel.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:none;align-items:center;justify-content:center;background:rgba(20,16,24,.42)';
+          var box = document.createElement('div');
+          box.style.cssText = 'width:min(560px,92vw);max-height:82vh;overflow:auto;background:#fff;color:#3a2f36;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.28);font-family:inherit';
+          var h = '<div style="display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid #eee">'
+            + '<b style="font-size:17px">⌨ 键盘快捷键</b>'
+            + '<button data-x="1" style="border:0;background:#f3f4f6;width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:16px;line-height:1">×</button></div>'
+            + '<div style="padding:8px 22px 20px">';
+          HELP.forEach(function (g) {
+            h += '<div style="margin-top:14px"><div style="font-size:12px;font-weight:700;color:#b06a8a;letter-spacing:1px;margin-bottom:6px">' + g[0] + '</div>';
+            g[1].forEach(function (row) {
+              h += '<div style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;border-bottom:1px dashed #f0eef0;font-size:13px">'
+                + '<span style="color:#6b5b64">' + row[1] + '</span>'
+                + '<kbd style="flex:none;background:#f7f5f7;border:1px solid #e4dfe4;border-bottom-width:2px;border-radius:6px;padding:1px 8px;font:12px ui-monospace,Menlo,Consolas,monospace;color:#8a5a72">' + row[0] + '</kbd></div>';
+            });
+            h += '</div>';
+          });
+          h += '<div style="margin-top:16px;font-size:11px;color:#9b8b95">提示：在输入框里打字时快捷键自动让位，不会误触。</div></div>';
+          box.innerHTML = h;
+          panel.appendChild(box);
+          panel.addEventListener('click', function (e) { if (e.target === panel || e.target.getAttribute('data-x')) toggleHelp(false); });
+          document.body.appendChild(panel);
+          return panel;
+        }
+        function toggleHelp(force) {
+          var p = buildPanel();
+          var show = force == null ? p.style.display !== 'flex' : !!force;
+          p.style.display = show ? 'flex' : 'none';
+        }
+
+        /* ---------- 各项操作 ---------- */
+        function doUndo() { var a = act('undo'); if (a) { a(); toast('已撤销'); } }
+        function doRedo() { var a = act('redo'); if (a) { a(); toast('已重做'); } }
+        function doZoom(delta) {
+          var s = store(); if (!s) return;
+          var z = Math.min(2, Math.max(0.12, (typeof s.zoom === 'number' ? s.zoom : 1) + delta));
+          if (window.__tqSetZoom) window.__tqSetZoom(z);
+          else if (act('setZoom')) act('setZoom')(z);
+        }
+        function doFit() {
+          if (window.__tqFit) { window.__tqFit(); toast('已全览'); return; }
+          if (window.__tqSetZoom) { window.__tqSetZoom(0.326); window.__tqSetPan && window.__tqSetPan({ x: 0, y: 0 }); toast('已全览'); }
+        }
+        function clickBtn(match) {
+          var btns = [].slice.call(document.querySelectorAll('button'));
+          var b = btns.filter(function (x) { return match((x.innerText || '').replace(/\s+/g, '').trim(), x); })[0];
+          if (b) { b.click(); return true; }
+          return false;
+        }
+        function doDelete() {
+          var s = store(); if (!s) return;
+          // 优先：选中了桌子 → 把该桌就座的人全部卸回候场（不删桌，Delete 语义=卸座更常用、可撤销）
+          var tid = s.selectedTableId;
+          var pl = activePlan();
+          if (tid && pl) {
+            var t = pl.tables.filter(function (x) { return x.id === tid; })[0];
+            if (t && t.seats && t.seats.some(function (x) { return x.personId; })) {
+              if (act('clearTable')) act('clearTable')(tid);
+              toast('已卸下该桌就座人员（Ctrl+Z 可撤销）');
+              return;
+            }
+          }
+          // 其次：有选中的名牌 → 移回候场
+          var pid = s.selectedPersonId;
+          if (pid && act('unassignPerson')) { act('unassignPerson')(pid); toast('已移回候场区'); return; }
+          toast('先点一下名牌或桌子，再按 Delete');
+        }
+        function doDuplicatePlan() {
+          var s = store();
+          var dup = s && typeof s.duplicatePlan === 'function' ? s.duplicatePlan : null;
+          if (dup && s.project && s.project.activePlanId) { dup(s.project.activePlanId); toast('已复制当前宴会方案'); return; }
+          if (!clickBtn(function (t) { return t.indexOf('复制') >= 0; })) toast('暂不支持复制');
+        }
+        function doToggleSheet() {
+          var html = document.documentElement;
+          var isMobile = html.classList.contains('tq-m');
+          if (isMobile && html.classList.contains('tq-sheet-open')) {
+            html.classList.remove('tq-sheet-open');
+          } else if (isMobile) {
+            var tab = [].slice.call(document.querySelectorAll('.tq-tab')).filter(function (t) { return (t.getAttribute('data-tq') || '') === 'sheet'; })[0];
+            if (tab) tab.click(); else html.classList.add('tq-sheet-open');
+          } else {
+            // 桌面端：名单栏在 aside，找「收起名单」按钮切换
+            var b = [].slice.call(document.querySelectorAll('button')).filter(function (x) { return /名单|收起/.test((x.getAttribute('title') || '') + (x.innerText || '')); })[0];
+            if (b) b.click();
+          }
+        }
+        function doToggleNames() { var a = act('toggleNames'); if (a) { a(); var s = store(); toast(s && s.showNames ? '已显示姓名' : '已隐藏姓名'); } }
+        function doToggleGrid() { var a = act('toggleGrid'); if (a) { a(); var s = store(); toast(s && s.showGrid ? '已显示网格' : '已隐藏网格'); } }
+
+        /* ---------- 全局键盘监听 ---------- */
+        function onKey(e) {
+          var key = (e.key || '').toLowerCase();
+          var mod = e.ctrlKey || e.metaKey;
+          var typing = isTyping(e.target);
+
+          // 帮助键：? （Shift+/）无修饰，输入时不触发
+          if (!typing && !mod && (key === '?' || (e.key === '/' && e.shiftKey))) { e.preventDefault(); toggleHelp(); return; }
+          if (key === 'escape' && panel && panel.style.display === 'flex') { e.preventDefault(); toggleHelp(false); return; }
+
+          // 撤销/重做：即使焦点在输入框也允许（浏览器自带撤销会与工具状态不一致，故接管）
+          if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); return; }
+          if (mod && key === 'y') { e.preventDefault(); doRedo(); return; }
+
+          // 以下快捷键在打字时一律让位
+          if (typing) return;
+
+          if (mod && key === 's') { e.preventDefault(); toast('已自动保存到本机'); return; }
+          if (mod && key === 'b') { e.preventDefault(); doToggleSheet(); toast('名单栏已切换'); return; }
+          if (mod && key === 'e') { e.preventDefault(); clickBtn(function (t) { return t === '导出'; }); return; }
+          if (mod && key === 'i') { e.preventDefault(); clickBtn(function (t) { return t.indexOf('上传名单') >= 0 || t === '导入'; }); return; }
+          if (mod && key === 'd') { e.preventDefault(); doDuplicatePlan(); return; }
+          if (mod && (e.key === '0' || key === '0')) { e.preventDefault(); if (window.__tqSetZoom) window.__tqSetZoom(1); toast('已缩放至 100%'); return; }
+          if (mod && (e.key === '=' || e.key === '+' || key === '=')) { e.preventDefault(); doZoom(0.1); return; }
+          if (mod && (e.key === '-' || key === '-')) { e.preventDefault(); doZoom(-0.1); return; }
+
+          if (key === 'delete' || key === 'backspace') { e.preventDefault(); doDelete(); return; }
+          if (key === 'f') { e.preventDefault(); doFit(); return; }
+          if (key === 'g') { e.preventDefault(); doToggleGrid(); return; }
+          if (key === 'n') { e.preventDefault(); doToggleNames(); return; }
+        }
+
+        function init() {
+          if (!store()) { setTimeout(init, 120); return; }
+          if (BOOT_MS++) return;
+          document.addEventListener('keydown', onKey, true);
+          // 暴露给外部（测试/帮助用）
+          window.__tqShortcuts = { list: function () { return HELP; }, help: toggleHelp, store: store };
+        }
+        init();
+      })();
+    </script>
   </body>
 </html>
