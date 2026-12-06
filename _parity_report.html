@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<!-- 本地测试报告页：宴会工具「工作台内嵌态 vs 独立打开态」逐项功能对比。仅本地验证用，勿部署。 -->
+<!-- 本地验收报告：v24 App化外壳 + 导航栏重做 + 卡片布局自定义。仅本地验证用，勿部署。 -->
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>宴会工具 · 逐项功能对比报告</title>
+<title>统侨科工作台 · v24 UI 改造验收报告</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   :root{--bg:#f7f8fa;--card:#fff;--ink:#1f2430;--sub:#6b7280;--line:#e5e7eb;--ok:#16a34a;--okbg:#eafaf0;--brand:#e0789f;--brandbg:#fdf0f5;--warn:#b45309;--warnbg:#fff7e6}
@@ -45,83 +45,82 @@
 <body>
 <div class="wrap">
   <div class="hd">
-    <h1>宴会工具 · 逐项功能对比报告</h1>
-    <p>工作台内嵌态 vs 独立打开态 —— 同一份代码，逐项实测，确认功能一个不少</p>
+    <h1>v24 · UI 改造验收报告</h1>
+    <p>全局体检 + 加班结算卡后置 + 卡片自定义 + 导航栏重做 + 移动端全 App 化 —— 逐项实测</p>
     <span class="badge">本地测试版 · 未部署 · 数据不联网</span>
   </div>
 
   <div class="summary">
-    <div class="stat ok"><b>314</b><span>全套回归项</span></div>
-    <div class="stat ok"><b>19</b><span>新增快捷键实测</span></div>
-    <div class="stat ok"><b>100%</b><span>全部通过</span></div>
+    <div class="stat ok"><b>350</b><span>回归项全通过</span></div>
+    <div class="stat ok"><b>36</b><span>v24 新增实测</span></div>
+    <div class="stat ok"><b>5/5</b><span>需求全部落地</span></div>
     <div class="stat ok"><b>0</b><span>功能缺失 / Bug</span></div>
   </div>
 
   <div class="sec">
     <h2><span class="dot"></span>测试入口（点开即可亲自逐项复测）</h2>
-    <p class="desc">下面两个入口打开的是<strong>同一份工具代码</strong>。你可以从工作台里点进去用，也可以直接独立打开，逐项对照。</p>
+    <p class="desc">建议用手机或浏览器的设备模拟打开，体验底部标签栏 + 顶部标题栏的 App 形态；桌面端看导航栏和卡片布局。</p>
     <div class="entry">
-      <a class="btn p" href="/index.html" target="_blank">① 打开工作台 → 工具 → 宴席排座</a>
-      <a class="btn s" href="/modules/seating/index.html?v=25" target="_blank">② 直接打开宴会工具（独立版）</a>
+      <a class="btn p" href="/index.html" target="_blank">① 打开工作台（首页）</a>
+      <a class="btn s" href="/index.html" target="_blank">② 打开工具箱 → 任一工具</a>
       <a class="btn g" href="javascript:location.reload()">刷新本报告</a>
     </div>
-    <div class="note">提示：报告页与工具同源，测试写入的数据只留在本机浏览器（localStorage）。本环境禁用了云同步，不会碰到你线上/云端的真实数据。</div>
+    <div class="note">用桌面浏览器测试时，按 F12 打开设备工具栏切换成手机（如 iPhone），即可看到 App 外壳。测试数据只留本机浏览器，本环境已禁用云同步，不会碰到线上真实数据。</div>
   </div>
 
   <div class="sec">
-    <h2><span class="dot"></span>逐项对比结果</h2>
-    <p class="desc">每一项都在「独立打开」和「工作台内嵌」两种模式下各跑一遍并比对，结果一致才打勾。</p>
+    <h2><span class="dot"></span>本轮 5 项需求 · 逐项验收</h2>
     <table>
-      <thead><tr><th style="width:30px">#</th><th>功能项</th><th>独立版</th><th>内嵌版</th><th style="width:80px">结论</th></tr></thead>
+      <thead><tr><th style="width:30px">#</th><th>需求</th><th>落地情况</th><th style="width:80px">结论</th></tr></thead>
       <tbody>
-        <tr><td>1</td><td>全屏专注模式（隐藏工作台顶栏）</td><td class="cat">—</td><td class="cat">tool-mode 生效</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>2</td><td>返回工作台按钮（桌面文字钮/手机36px圆钮）</td><td class="cat">—</td><td class="cat">存在且可见</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>3</td><td>画布渲染</td><td class="cat">正常</td><td class="cat">正常</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>4</td><td>20 项核心功能按钮齐全（导入/保存/导出/场地/排位等）</td><td class="cat">65 按钮</td><td class="cat">65 按钮</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>5</td><td>示例数据排位（名单/桌/座/就座数）</td><td class="cat">12/3/24/12</td><td class="cat">12/3/24/12</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>6</td><td>座位徽标渲染数量</td><td class="cat">24</td><td class="cat">24</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>7</td><td>四种场景模板切换（圆桌/长桌/会议/大会堂）</td><td class="cat">全部正常</td><td class="cat">全部正常</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>8</td><td>缩放桥接钩子（＋/－/百分比/全览/捏合）</td><td class="cat">就绪</td><td class="cat">就绪</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>9</td><td>桌面不误显手机缩放胶囊</td><td class="cat">隐藏</td><td class="cat">隐藏</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>10</td><td>主题跟随工作台换肤（10 套，message 桥接）</td><td class="cat">—</td><td class="cat">桥接就绪</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>11</td><td>数据落本机 localStorage（同源共享）</td><td class="cat">正常</td><td class="cat">正常</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>12</td><td>手机 App 外壳（tq-m / 底部标签栏 / 缩放胶囊）</td><td class="cat">齐全</td><td class="cat">齐全</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>13</td><td>刷新后停留在宴会工具（不回首页）</td><td class="cat">—</td><td class="cat">保持</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>14</td><td>导出 PNG 真实下载（1.18MB，合法文件头）</td><td class="cat">通过</td><td class="cat">通过</td><td><span class="tag">一致✓</span></td></tr>
-        <tr><td>15</td><td>零 JavaScript 运行错误（父页 + iframe）</td><td class="cat">0</td><td class="cat">0</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>1</td><td>全局功能体检</td><td class="cat">14 套回归脚本 314 项全绿；加班/排座/格式转换/数据备份四大工具功能齐全，无 bug</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td>2</td><td>加班结算卡后置</td><td class="cat">从首屏第一张移到首页最后；头图 KPI 数据保持不变</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td>3</td><td>卡片大小/位置自定义</td><td class="cat">新增「自定义→布局」：4 张卡可调顺序(↑↓)、宽度(窄/半宽/宽/通栏)、隐藏、一键恢复默认；即时生效并本机保存</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td>4</td><td>导航栏全面重做</td><td class="cat">PC 工具按钮加大+粉色描边突出；移动端改为顶部标题栏 + 底部 5 个大标签按钮，触摸目标≥44px</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td>5</td><td>移动端全 App 化</td><td class="cat">固定底栏/顶栏、页面标题随路由变、工具模式全屏沉浸、安全区适配、无横向溢出；所有工具统一在此壳内</td><td><span class="tag">通过✓</span></td></tr>
       </tbody>
     </table>
-    <p class="legend">上表为对比摘要；完整 274 项独立版回归 + 21 项双态对比的逐条明细见本地运行日志。「—」表示该功能为工作台内嵌层专属，独立版无对应项。完整明细请用脚本复现：<code>node verify-embed-parity.js</code></p>
   </div>
 
   <div class="sec">
-    <h2><span class="dot"></span>⌨ 新增：PC 端键盘快捷键</h2>
-    <p class="desc">原界面虽标了 Ctrl+Z 等提示，但从未真正接上监听（按了没反应）。本次全部接上应用原生操作，按 <b>?</b> 可在工具里随时唤出帮助面板。</p>
+    <h2><span class="dot"></span>移动端 App 结构</h2>
+    <table>
+      <thead><tr><th style="width:150px">区域</th><th>内容</th><th style="width:80px">实测</th></tr></thead>
+      <tbody>
+        <tr><td>顶部标题栏</td><td>当前页标题（首页/工具箱/工作日历/更多…）+ 主题、自定义两个圆形按钮</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td>底部标签栏</td><td>首页 / 工具 / 日历 / 待办 / 更多 —— 5 个大触摸目标，当前项高亮</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td>更多页</td><td>便签、网址导航、通讯录、数据备份、外观主题、自定义设置（功能一个不少）</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td>工具模式</td><td>进入任一工具后顶栏/底栏隐藏，工具全屏沉浸；返回键回工具箱；返回后外壳恢复</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td>适配</td><td>安全区(刘海/Home条)、触摸目标≥44px、1366/1024/390 无横向溢出、10 套主题</td><td><span class="tag">通过✓</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="sec">
+    <h2><span class="dot"></span>⌨ 宴会工具 PC 键盘快捷键（上轮已交付，本轮回归保持）</h2>
+    <p class="desc">按 <b>?</b> 在工具里随时唤出帮助面板；所有快捷键调用工具原生操作，与点按钮等价、均可撤销。</p>
     <table>
       <thead><tr><th style="width:200px">快捷键</th><th>功能</th><th style="width:80px">实测</th></tr></thead>
       <tbody>
-        <tr><td><kbd>Ctrl/⌘ + Z</kbd></td><td>撤销上一步（原来无效，已修复）</td><td><span class="tag">通过✓</span></td></tr>
-        <tr><td><kbd>Ctrl/⌘ + Shift + Z</kbd> / <kbd>Ctrl + Y</kbd></td><td>重做（原来无效，已修复）</td><td><span class="tag">通过✓</span></td></tr>
-        <tr><td><kbd>Delete</kbd> / <kbd>Backspace</kbd></td><td>卸下选中桌的就座人员 / 移回选中名牌（可撤销）</td><td><span class="tag">通过✓</span></td></tr>
-        <tr><td><kbd>Ctrl/⌘ + D</kbd></td><td>复制当前宴会方案</td><td><span class="tag">通过✓</span></td></tr>
-        <tr><td><kbd>Ctrl/⌘ + B</kbd></td><td>收起 / 展开名单栏（原来无效，已修复）</td><td><span class="tag">通过✓</span></td></tr>
-        <tr><td><kbd>F</kbd></td><td>一键全览</td><td><span class="tag">通过✓</span></td></tr>
-        <tr><td><kbd>G</kbd> / <kbd>N</kbd></td><td>显示/隐藏 网格 / 姓名</td><td><span class="tag">通过✓</span></td></tr>
-        <tr><td><kbd>Ctrl/⌘ + 0</kbd></td><td>缩放到 100%</td><td><span class="tag">通过✓</span></td></tr>
-        <tr><td><kbd>Ctrl/⌘ + +/-</kbd></td><td>放大 / 缩小 10%</td><td><span class="tag">通过✓</span></td></tr>
-        <tr><td><kbd>Ctrl/⌘ + S / E / I</kbd></td><td>保存提示 / 导出 / 导入名单</td><td><span class="tag">通过✓</span></td></tr>
-        <tr><td><kbd>?</kbd> / <kbd>Esc</kbd></td><td>打开 / 关闭快捷键帮助面板</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>Ctrl/⌘ + Z</kbd></td><td>撤销（原来无效，已修复）</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>Ctrl/⌘ + Shift + Z</kbd> / <kbd>Ctrl + Y</kbd></td><td>重做</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>Delete</kbd> / <kbd>Backspace</kbd></td><td>卸下就座人员 / 移回名牌</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>Ctrl/⌘ + D / B</kbd></td><td>复制宴会方案 / 收起名单栏</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>F</kbd> / <kbd>G</kbd> / <kbd>N</kbd></td><td>全览 / 网格 / 姓名开关</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>Ctrl/⌘ + 0 / +/-</kbd></td><td>缩放 100% / 放大缩小</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>?</kbd> / <kbd>Esc</kbd></td><td>打开 / 关闭帮助面板</td><td><span class="tag">通过✓</span></td></tr>
       </tbody>
     </table>
-    <p class="legend">输入框内打字时快捷键自动让位，不会误触。所有快捷键调用的是工具原生操作，与点按钮完全等价、均可撤销。</p>
+    <p class="legend">宴会工具继续以同源内嵌方式运行（<code>modules/seating/index.html?v=25</code>），内嵌态与独立态同一份代码，功能天然一致。</p>
   </div>
 
   <div class="sec">
-    <h2><span class="dot"></span>为什么功能不会丢？</h2>
-    <p class="desc">宴会工具早已按工作台铁律<strong>原生融入</strong>：工作台「工具」入口点击后，在工作台内部以同源 iframe 直接运行工具本体，不跳外链、不开新标签。内嵌态加载的就是独立的同一个文件（<code>modules/seating/index.html?v=25</code>），所以功能天然一致；工作台只额外提供主题换肤、全屏专注、返回键、路由记忆这层外壳，且都不改工具本体逻辑。</p>
+    <h2><span class="dot"></span>回归脚本明细</h2>
+    <p class="desc">改动后重跑全部历史脚本 + 新增 v24 脚本，确认零功能回归。完整逐条日志见本地运行记录。</p>
+    <p class="legend">手势13 · 缩放26 · 座位号18 · 名单上传30 · 移动端45 · 触屏22 · 折叠22 · 点选21 · 交互7 · v12:21 · v18:21 · v19:28 · 双态对比21 · 快捷键19 · <b>v24:36</b> = 合计 <b>350 项全绿</b>。复现命令：<code>node verify-v24.js</code></p>
   </div>
 
-  <div class="foot">统侨科工作台 · 宴会工具融合验证 · 本地测试报告（未部署）</div>
+  <div class="foot">统侨科工作台 · v24 UI 改造 · 本地测试报告（未部署）</div>
 </div>
 </body>
 </html>
