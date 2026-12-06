@@ -49,17 +49,27 @@
   function effHours(h) { h = Number(h) || 0; return h < 1 ? 0 : Math.ceil(h); }
   function subOf(type, hours) { var h = effHours(hours); return h <= 0 ? 0 : Math.min(h * (RATES[type] || 0), CAPS[type] || 0); }
   function changed() { if (onChange) onChange(); }
+  // 同一天只留一条、保留时长最长那条（工作台统一口径）
+  function normOT(list) {
+    var fn = window.TQNormalizeOvertime;
+    return typeof fn === 'function' ? fn(list) : (Array.isArray(list) ? list : []);
+  }
 
   function load() {
-    try { entries = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { entries = []; }
-    if (!Array.isArray(entries)) entries = [];
+    var raw = [];
+    try { raw = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { raw = []; }
+    entries = normOT(raw);
+    // 历史重复数据：打开工具时自动合并并落盘
+    if (JSON.stringify(entries) !== JSON.stringify(raw)) {
+      try { localStorage.setItem(KEY, JSON.stringify(entries)); } catch (e) {}
+    }
     try { settings = JSON.parse(localStorage.getItem(SET_KEY) || '{}'); } catch (e) { settings = {}; }
     // 月份默认跟随系统当前月：不再沿用持久化的旧月份（避免显示未来的 2027-01）
     settings.month = thisMonth();
     if (!settings.unit) settings.unit = '高新区党群工作部';
     try { localStorage.setItem(LS_CURRENT, JSON.stringify(USER)); } catch (e) {}
   }
-  function saveEntries() { localStorage.setItem(KEY, JSON.stringify(entries)); changed(); }
+  function saveEntries() { entries = normOT(entries); localStorage.setItem(KEY, JSON.stringify(entries)); changed(); }
   function saveSettings() { localStorage.setItem(SET_KEY, JSON.stringify(settings)); }
 
   // ---------- 按月结算口径 ----------
@@ -289,6 +299,16 @@
     var wasEditing = !!editingId;
     var old = editingId ? entries.filter(function (x) { return x.id === editingId; })[0] : null;
     var rec = { id: editingId || uid(), name: USER.name, dept: USER.dept, date: date, type: type, hours: hours, start: start, end: end, reason: $('fReason').value.trim(), settled: old ? !!old.settled : false };
+    // 同一天只允许一条：若当天已有更长（或相同）时长的记录，保留原来那条
+    var conflict = null;
+    entries.forEach(function (x) {
+      if (x && x.date === date && x.id !== rec.id && (!conflict || num(x.hours) > num(conflict.hours))) conflict = x;
+    });
+    if (conflict && num(conflict.hours) >= hours) {
+      tip.textContent = '当天已有一条 ' + fmt(conflict.hours) + ' 小时的记录，按规则保留时长更长的那条';
+      return;
+    }
+    if (conflict) entries = entries.filter(function (x) { return !(x && x.date === date && x.id !== rec.id); });
     if (editingId) {
       var i = -1; entries.forEach(function (x, j) { if (x.id === editingId) i = j; });
       if (i >= 0) entries[i] = rec;
@@ -395,7 +415,8 @@
           var k = 'tq_entries_' + encodeURIComponent(name), old = [];
           try { old = JSON.parse(localStorage.getItem(k) || '[]'); } catch (e) { old = []; }
           old = old.filter(function (x) { return !months[name][monthKey(x.date)]; });
-          localStorage.setItem(k, JSON.stringify(old.concat(parsed.filter(function (e) { return e.name === name; }))));
+          // 同一天重复时保留时长最长的那条
+          localStorage.setItem(k, JSON.stringify(normOT(old.concat(parsed.filter(function (e) { return e.name === name; })))));
         });
         load(); refresh(); changed();
         status('');
