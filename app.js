@@ -149,6 +149,14 @@
     var raw = otSignature();
     var ts = Date.now();
     var list; try { list = JSON.parse(raw); } catch (e) { list = []; }
+    var norm = normalizeOT(list);
+    // 历史重复数据：上云前先归一并写回本机，避免云端继续存重复记录
+    if (JSON.stringify(norm) !== JSON.stringify(list)) {
+      var s = JSON.stringify(norm);
+      try { localStorage.setItem(OT_KEY, s); } catch (e) {}
+      otLastSig = s;
+      list = norm;
+    }
     TQCloud.set('overtime', list, ts).then(function (ok) { if (ok) setStamp('overtime', ts); });
   }
   function pullOvertime() {
@@ -168,15 +176,17 @@
       // 数据恢复：本机为空但云端有数据 → 无条件拉取（不受时间戳限制），
       // 用于从云端恢复被误清空的数据。
       if (r.data.length > 0 && !localHas) {
-        localStorage.setItem(OT_KEY, JSON.stringify(r.data));
+        var norm1 = JSON.stringify(normalizeOT(r.data));
+        localStorage.setItem(OT_KEY, norm1);
         setStamp('overtime', r.ts);
-        otLastSig = JSON.stringify(r.data);
+        otLastSig = norm1;
         return true;
       }
       if (r.ts <= localStamp('overtime')) return false;
-      localStorage.setItem(OT_KEY, JSON.stringify(r.data));
+      var norm2 = JSON.stringify(normalizeOT(r.data));
+      localStorage.setItem(OT_KEY, norm2);
       setStamp('overtime', r.ts);
-      otLastSig = JSON.stringify(r.data);
+      otLastSig = norm2;
       return true;
     }).catch(function () { return false; });
   }
@@ -381,7 +391,7 @@
   function loadScript(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=34';
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=35';
       s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
       document.head.appendChild(s);
     });
@@ -479,6 +489,39 @@
   var CAPS = { weekday: 80, weekend: 160, holiday: 240 };
   var TYPE_LABEL = { weekday: '工作日', weekend: '双休日', holiday: '法定节假日' };
 
+  // ---------- 同一天只保留一条加班记录：重复时保留时长最长的那条 ----------
+  // 相等时保留先出现的那条（幂等，不来回覆盖）；保留整条原记录（类型/起止/事由/结算状态）
+  function normalizeOT(list) {
+    if (!Array.isArray(list)) return [];
+    var by = {}, order = [];
+    list.forEach(function (e) {
+      if (!e || !e.date) return;
+      var d = String(e.date).slice(0, 10);
+      var cur = by[d], h = Number(e.hours) || 0;
+      if (!cur) { by[d] = e; order.push(d); }
+      else if (h > (Number(cur.hours) || 0)) { by[d] = e; }
+    });
+    return order.map(function (d) { return by[d]; });
+  }
+  function readOT() {
+    var list = [];
+    try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
+    return normalizeOT(list);
+  }
+  // 历史重复数据：启动即合并落盘（不必等打开工具），保证全站统计口径一致
+  function normalizePersistOT() {
+    var raw, list;
+    try { raw = localStorage.getItem(OT_KEY); } catch (e) { return; }
+    try { list = JSON.parse(raw || '[]'); } catch (e) { return; }
+    if (!Array.isArray(list)) return;
+    var s = JSON.stringify(normalizeOT(list));
+    if (s !== JSON.stringify(list)) {
+      try { localStorage.setItem(OT_KEY, s); } catch (e) { return; }
+      otLastSig = s;
+    }
+  }
+  window.TQNormalizeOvertime = normalizeOT;
+
   // ---------- 法定节假日（来源：国务院办公厅放假安排通知）----------
   // 2026：国办发明电〔2025〕7号  2027：国办发明电〔2026〕10号
   // holidays = [起, 止, 名称]（放假区间）；workdays = 调休上班日（周末但要上班）
@@ -546,8 +589,7 @@
   // 头图副标题：节假日倒计时 + 本月加班次数
   // 未结总额（按月口径）：一个月只要有一条未结，整月补贴都算未结
   function unpaidTotal() {
-    var list = [];
-    try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
+    var list = readOT();
     if (!Array.isArray(list)) return 0;
     var byMonth = {};
     list.forEach(function (e) {
@@ -689,9 +731,7 @@
   function effHours(h) { h = Number(h) || 0; return h < 1 ? 0 : Math.ceil(h); }
   function entrySubsidy(type, hours) { var h = effHours(hours); return h <= 0 ? 0 : Math.min(h * (RATES[type] || 0), (CAPS[type] || 0)); }
   function readOvertime() {
-    var list = [];
-    try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
-    if (!Array.isArray(list)) list = [];
+    var list = readOT();
     var d = new Date();
     var month = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
     var mine = list.filter(function (e) { return e && String(e.date || '').slice(0, 7) === month; });
@@ -710,9 +750,7 @@
   var otCardMonth = null;
   function thisMonthKey() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
   function monthSettleStats(month) {
-    var list = [];
-    try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
-    if (!Array.isArray(list)) list = [];
+    var list = readOT();
     var mine = list.filter(function (e) { return e && String(e.date || '').slice(0, 7) === month; });
     var hours = 0, sub = 0;
     mine.forEach(function (e) { var h = Number(e.hours) || 0; hours += h; sub += entrySubsidy(e.type, h); });
@@ -750,8 +788,7 @@
     var s = monthSettleStats(m);
     if (!s.count) { toast('本月暂无记录'); return; }
     var to = !s.settled;
-    var list = [];
-    try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
+    var list = readOT();
     list.forEach(function (e) { if (e && String(e.date || '').slice(0, 7) === m) e.settled = to; });
     localStorage.setItem(OT_KEY, JSON.stringify(list));
     pushOvertime();
@@ -1031,11 +1068,7 @@
   var calYear, calMonth; // 日历整页当前显示的年月
   var hYear = null, hMonth = null; // 首页日历卡片当前显示的年月
   var selDate = null;   // 日历点选的日期（首页与完整页共用，翻月重绘后保持高亮）
-  function readAllOvertime() {
-    var list = [];
-    try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
-    return Array.isArray(list) ? list : [];
-  }
+  function readAllOvertime() { return readOT(); }
   function renderCalendar() {
     var c = $('#content');
     var now = new Date();
@@ -1436,6 +1469,7 @@
   var validViews = ['home', 'tools', 'calendar', 'contacts', 'todo', 'links', 'note', 'more']
     .concat(cfg.tools.map(function (t) { return t.id; }));
   if (validViews.indexOf(startView) < 0) startView = 'home';
+  normalizePersistOT();
   applyTheme();
   renderNav('home');
   route(startView);
