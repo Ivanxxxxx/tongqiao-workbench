@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<!-- build: v23 PC端快捷键（撤销/重做/删除/复制/缩放/全览/帮助面板），快捷键接原生action -->
+<!-- build: v24 App化外壳+导航栏重做+卡片布局自定义（结算卡后置/大小/顺序/隐藏） -->
 <html lang="zh-CN" data-theme="sakura">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
 <title>统侨科工作台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23e07ba4'/%3E%3Cpath d='M17 26h13v21H17zM34 18h13v29H34z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=29">
+<link rel="stylesheet" href="styles.css?v=30">
 </head>
 <body>
 <div class="app">
@@ -45,6 +45,19 @@
     </div>
   </header>
 
+  <!-- 移动端 App 顶栏：标题 + 操作（桌面端隐藏） -->
+  <header class="appbar" id="appBar">
+    <div class="appbar-title" id="appBarTitle">首页</div>
+    <div class="appbar-actions">
+      <button class="ab-btn" id="abTheme" title="主题" aria-label="主题设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9c0-1.2-.24-2.35-.67-3.4A7 7 0 0 1 12 3z"/></svg>
+      </button>
+      <button class="ab-btn" id="abCustom" title="自定义" aria-label="自定义工作台">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+      </button>
+    </div>
+  </header>
+
   <!-- 主体 -->
   <div class="wrap">
     <main class="content" id="content"></main>
@@ -61,6 +74,15 @@
     </section>
     <div class="foot-note">已开启云服务 · 数据自动同步　|　党群工作部 统侨科 · 徐梦华</div>
   </div>
+
+  <!-- 移动端 App 底部标签栏（桌面端隐藏；工具模式隐藏） -->
+  <nav class="tabbar" id="tabBar" aria-label="底部导航">
+    <button class="tab" data-view="home"><span class="tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></span><span class="tab-tx">首页</span></button>
+    <button class="tab" data-view="tools"><span class="tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><span class="tab-tx">工具</span></button>
+    <button class="tab" data-view="calendar"><span class="tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><span class="tab-tx">日历</span></button>
+    <button class="tab" data-view="todo"><span class="tab-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12 2.7 2.7L16.5 9"/></svg></span><span class="tab-tx">待办</span></button>
+    <button class="tab" data-view="more"><span class="tab-ico"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></span><span class="tab-tx">更多</span></button>
+  </nav>
 </div>
 
 <!-- 自定义抽屉 -->
@@ -73,6 +95,6 @@
 <script src="cloud.js?v=17"></script>
 <script src="vendor/jszip.min.js?v=17"></script>
 <script src="native/backup.js?v=17"></script>
-<script src="app.js?v=29"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>
