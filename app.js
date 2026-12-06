@@ -37,6 +37,13 @@
     if (!byId.pdf) list.push(JSON.parse(JSON.stringify(DEFAULT_TOOLS[2])));
     return list;
   }
+  // 首页卡片布局：order=顺序（结算卡默认放最后），size=宽度(4/6/8/12栅格)，hidden=隐藏
+  var DEFAULT_CARDS = {
+    order: ['calendar', 'note', 'todo', 'otsettle'],
+    size: { calendar: 8, note: 4, todo: 12, otsettle: 12 },
+    hidden: {}
+  };
+  var CARD_NAMES = { calendar: '日历', note: '便签 · 备忘录', todo: '待办 · 备忘', otsettle: '加班结算' };
   var DEFAULT_CFG = {
     theme: 'sakura',
     brand: '#e0789f',
@@ -44,6 +51,7 @@
     siteName: '统侨科工作台',
     greeting: '你好，今天也把事情安排得明明白白。',
     tools: DEFAULT_TOOLS,
+    cards: DEFAULT_CARDS,
     todos: [],
     links: [
       { name: ' to be continued（可自行添加）', url: '#' }
@@ -51,6 +59,18 @@
     contacts: [],
     note: ''
   };
+  // 卡片布局迁移：补齐 order/size/hidden，保证老用户升级后结算卡自动后置
+  function migrateCards(c) {
+    var d = JSON.parse(JSON.stringify(DEFAULT_CARDS));
+    if (!c || typeof c !== 'object') return d;
+    if (!Array.isArray(c.order) || !c.order.length) c.order = d.order;
+    // 旧版可能没有结算卡，补进顺序末尾
+    Object.keys(d.size).forEach(function (k) { if (c.order.indexOf(k) < 0) c.order.push(k); });
+    c.size = c.size || {};
+    Object.keys(d.size).forEach(function (k) { if (!c.size[k]) c.size[k] = d.size[k]; });
+    c.hidden = c.hidden || {};
+    return c;
+  }
 
   // ---------- 存储 ----------
   var KEY = 'tq_workbench_cfg_v1';
@@ -65,6 +85,8 @@
       });
       // 工具迁移：加班原生化 + 新增格式转换
       cfg.tools = migrateTools(cfg.tools);
+      // 卡片布局迁移：补齐顺序/大小/隐藏（结算卡默认后置）
+      cfg.cards = migrateCards(cfg.cards);
       // 主题迁移：老版 light/dark/warm/green → 新版风格 id
       var migrate = { light: 'sakura', dark: 'night', warm: 'cream', green: 'mint' };
       if (migrate[cfg.theme]) cfg.theme = migrate[cfg.theme];
@@ -110,6 +132,7 @@
       Object.keys(r.data).forEach(function (k) { nc[k] = r.data[k]; });
       Object.keys(DEFAULT_CFG).forEach(function (k) { if (nc[k] === undefined) nc[k] = JSON.parse(JSON.stringify(DEFAULT_CFG[k])); });
       nc.tools = migrateTools(nc.tools);
+      nc.cards = migrateCards(nc.cards);
       cfg = nc;
       localStorage.setItem(KEY, JSON.stringify(cfg));
       setStamp('cfg', r.ts);
@@ -301,6 +324,25 @@
   // ---------- 路由 ----------
   var currentFrame = null;
   var currentRoute = 'home';
+  var APP_TITLE = { home: '首页', tools: '工具箱', calendar: '工作日历', contacts: '通讯录', todo: '待办', links: '网址导航', note: '便签', more: '更多' };
+  // 底部标签栏的 5 个主入口；其余视图归入“更多”高亮
+  var TAB_VIEWS = ['home', 'tools', 'calendar', 'todo', 'more'];
+  var MORE_VIEWS = ['contacts', 'links', 'note'];
+  function syncShell(view) {
+    // App 顶栏标题
+    var title = APP_TITLE[view];
+    if (!title) {
+      var t = cfg.tools.filter(function (x) { return x.id === view; })[0];
+      title = t ? t.name : '工作台';
+    }
+    var at = $('#appBarTitle'); if (at) at.textContent = title;
+    // 底部标签激活态：主 Tab 直接高亮；更多页里的视图让“更多”高亮
+    var activeTab = view;
+    if (MORE_VIEWS.indexOf(view) >= 0) activeTab = 'more';
+    $$('#tabBar .tab').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-view') === activeTab);
+    });
+  }
   function route(view) {
     stopSort();
     currentRoute = view;
@@ -308,16 +350,19 @@
     var tool = cfg.tools.filter(function (t) { return t.id === view; })[0];
     if (tool) { showTool(tool); return; }   // 内置工具：工作台内部运行
     hideTool();
+    renderNav(view);
+    syncShell(view);
     if (view === 'home') {
-      renderNav('home'); renderHome();
+      renderHome();
     } else if (view === 'tools') {
-      renderNav('tools'); renderTools();
+      renderTools();
     } else if (view === 'calendar') {
-      renderNav(view); renderCalendar();
+      renderCalendar();
     } else if (view === 'contacts') {
-      renderNav(view); renderContacts();
+      renderContacts();
+    } else if (view === 'more') {
+      renderMore();
     } else if (view === 'todo' || view === 'links' || view === 'note') {
-      renderNav(view);
       renderWidget(view);
     }
     $('#content').scrollTop = 0;
@@ -336,7 +381,7 @@
   function loadScript(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=29';
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=30';
       s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
       document.head.appendChild(s);
     });
@@ -696,7 +741,11 @@
       box: '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/>',
       grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
       note: '<path d="M4 20h4l11-11-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>',
-      calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'
+      calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+      users: '<path d="M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
+      link: '<path d="M10 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.6 1.6"/><path d="M14 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.6-1.6"/>',
+      backup: '<path d="M12 3v12M8 7l4-4 4 4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
+      sliders: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'
     };
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (P[name] || P.box) + '</svg>';
   }
@@ -742,10 +791,39 @@
       '<div class="kpi"><b id="statSubsidyNum">' + fmtNum(ot.subsidy) + '</b><i>本月补贴 · 元</i></div>' +
       '</div></div>';
 
-    // ===== 加班结算卡（按月切换，整月结算）=====
+    // ===== 卡片内容工厂：每张卡返回 HTML，顺序/尺寸/显隐由 cfg.cards 决定 =====
+    if (hYear == null) { hYear = d.getFullYear(); hMonth = d.getMonth(); }
+    var byDate = groupByDate();
+    var cardsHTML = {};
+
+    // 日历
+    cardsHTML.calendar = '<section class="bento-card" data-card="calendar">' +
+      '<div class="bento-head"><h3>日历</h3><span class="count">本月 ' + otDays(byDate, hYear, hMonth) + ' 天有加班</span></div>' +
+      '<div class="cal-nav"><button id="hPrev">‹ 上月</button><div class="cal-title" id="hTitle">' + hYear + ' 年 ' + (hMonth + 1) + ' 月</div>' +
+      '<button id="hNext">下月 ›</button><button id="hToday" class="cal-today">本月</button></div>' +
+      '<div id="homeCalBody">' + calendarGrid(hYear, hMonth, byDate, true) + '</div>' +
+      '<div class="cal-footline"><span id="homeCalNote">' + holistHTML(hYear, hMonth) + '</span>' +
+      '<span class="cal-tapinfo" id="homeCalTap">点一下日期，看那天有没有加班</span></div>' +
+      '<div class="bento-foot">' + calLegend() +
+      '<button class="link-btn" data-view="calendar">完整日历 →</button></div></section>';
+
+    // 便签
+    cardsHTML.note = '<section class="bento-card note-big" data-card="note">' +
+      '<div class="bento-head"><h3>便签 · 备忘录</h3><span class="count" id="noteState"></span></div>' +
+      '<textarea id="homeNote" placeholder="随手记：材料截止时间、会议要点、要回的电话、领导交办的事…">' + esc(cfg.note || '') + '</textarea>' +
+      '<div class="bento-foot"><button class="link-btn" data-view="note">打开便签页 →</button></div></section>';
+
+    // 待办
+    cardsHTML.todo = '<section class="bento-card todo-big" data-card="todo">' +
+      '<div class="bento-head"><h3>待办 · 备忘</h3><span class="count" id="todoCount">未完成 ' + undone + ' 项</span><span class="spacer"></span>' +
+      '<button class="link-btn" data-view="todo">全部待办 →</button></div>' +
+      '<div class="todo-grid" id="homeTodos">' + homeTodoRows() + '</div>' +
+      '<div class="inline-add"><input id="homeTodoInput" placeholder="加一条待办，回车即存"><button id="homeTodoAdd">添加</button></div></section>';
+
+    // 加班结算卡（按月切换，整月结算）
     if (!otCardMonth) otCardMonth = thisMonthKey();
     var otc = monthSettleStats(otCardMonth);
-    html += '<section class="bento-card otsettle-card">' +
+    cardsHTML.otsettle = '<section class="bento-card otsettle-card" data-card="otsettle">' +
       '<div class="bento-head"><h3>加班结算</h3><span class="count" id="otCardStatus">' + (otc.count ? (otc.settled ? '✓ 已结' : '○ 未结') : '暂无记录') + '</span>' +
       '<span class="spacer"></span><button class="link-btn" data-view="overtime">去录入 →</button></div>' +
       '<div class="otsettle-top">' +
@@ -763,32 +841,16 @@
       '<div class="otsettle-hint">结算按月进行：标记已结后，该月整月补贴计入已结；未结月份自动汇总到头图「未结算」金额。</div>' +
       '</section>';
 
-    // ===== 第一行：日历（主视图，最大）+ 便签（竖长窄卡）=====
-    if (hYear == null) { hYear = d.getFullYear(); hMonth = d.getMonth(); }
-    var byDate = groupByDate();
+    // 按自定义顺序/尺寸拼装（结算卡默认在最后）
+    var lay = cfg.cards || DEFAULT_CARDS;
     html += '<div class="home-grid">';
-    html += '<section class="bento-card span8">' +
-      '<div class="bento-head"><h3>日历</h3><span class="count">本月 ' + otDays(byDate, hYear, hMonth) + ' 天有加班</span></div>' +
-      '<div class="cal-nav"><button id="hPrev">‹ 上月</button><div class="cal-title" id="hTitle">' + hYear + ' 年 ' + (hMonth + 1) + ' 月</div>' +
-      '<button id="hNext">下月 ›</button><button id="hToday" class="cal-today">本月</button></div>' +
-      '<div id="homeCalBody">' + calendarGrid(hYear, hMonth, byDate, true) + '</div>' +
-      '<div class="cal-footline"><span id="homeCalNote">' + holistHTML(hYear, hMonth) + '</span>' +
-      '<span class="cal-tapinfo" id="homeCalTap">点一下日期，看那天有没有加班</span></div>' +
-      '<div class="bento-foot">' + calLegend() +
-      '<button class="link-btn" data-view="calendar">完整日历 →</button></div></section>';
-
-    html += '<section class="bento-card span4 note-big">' +
-      '<div class="bento-head"><h3>便签 · 备忘录</h3><span class="count" id="noteState"></span></div>' +
-      '<textarea id="homeNote" placeholder="随手记：材料截止时间、会议要点、要回的电话、领导交办的事…">' + esc(cfg.note || '') + '</textarea>' +
-      '<div class="bento-foot"><button class="link-btn" data-view="note">打开便签页 →</button></div></section>';
+    lay.order.forEach(function (id) {
+      if (lay.hidden[id]) return;                       // 用户隐藏的卡不渲染
+      if (!cardsHTML[id]) return;
+      var sz = parseInt(lay.size[id], 10) || 12;
+      html += cardsHTML[id].replace('class="bento-card', 'class="bento-card span' + sz);
+    });
     html += '</div>';
-
-    // ===== 第二行：待办通栏（三列瀑布，一屏看得到全部）=====
-    html += '<section class="bento-card todo-big">' +
-      '<div class="bento-head"><h3>待办 · 备忘</h3><span class="count" id="todoCount">未完成 ' + undone + ' 项</span><span class="spacer"></span>' +
-      '<button class="link-btn" data-view="todo">全部待办 →</button></div>' +
-      '<div class="todo-grid" id="homeTodos">' + homeTodoRows() + '</div>' +
-      '<div class="inline-add"><input id="homeTodoInput" placeholder="加一条待办，回车即存"><button id="homeTodoAdd">添加</button></div></section>';
 
     c.innerHTML = html;
 
@@ -836,13 +898,13 @@
       bindHomeCalCells();
     }
     bindHomeCalCells();
-    $('#hPrev').onclick = function () { hMonth--; if (hMonth < 0) { hMonth = 11; hYear--; } paintHomeCal(); };
-    $('#hNext').onclick = function () { hMonth++; if (hMonth > 11) { hMonth = 0; hYear++; } paintHomeCal(); };
-    $('#hToday').onclick = function () { var n = new Date(); hYear = n.getFullYear(); hMonth = n.getMonth(); paintHomeCal(); };
+    if ($('#hPrev')) $('#hPrev').onclick = function () { hMonth--; if (hMonth < 0) { hMonth = 11; hYear--; } paintHomeCal(); };
+    if ($('#hNext')) $('#hNext').onclick = function () { hMonth++; if (hMonth > 11) { hMonth = 0; hYear++; } paintHomeCal(); };
+    if ($('#hToday')) $('#hToday').onclick = function () { var n = new Date(); hYear = n.getFullYear(); hMonth = n.getMonth(); paintHomeCal(); };
 
     // ---- 首页便签：边写边存 ----
     var noteTimer;
-    $('#homeNote').oninput = function () {
+    if ($('#homeNote')) $('#homeNote').oninput = function () {
       cfg.note = this.value; save();
       var st = $('#noteState'); st.textContent = '已保存';
       clearTimeout(noteTimer);
@@ -871,8 +933,8 @@
       save(); renderHome();
       setTimeout(function () { var n = $('#homeTodoInput'); if (n) n.focus(); }, 20);
     }
-    $('#homeTodoAdd').onclick = addHomeTodo;
-    $('#homeTodoInput').onkeydown = function (e) { if (e.key === 'Enter') addHomeTodo(); };
+    if ($('#homeTodoAdd')) $('#homeTodoAdd').onclick = addHomeTodo;
+    if ($('#homeTodoInput')) $('#homeTodoInput').onkeydown = function (e) { if (e.key === 'Enter') addHomeTodo(); };
   }
 
   // ---------- 工具聚合页 ----------
@@ -897,6 +959,37 @@
     c.innerHTML = html;
     $$('[data-view]', c).forEach(function (el) {
       el.onclick = function () { route(el.getAttribute('data-view')); };
+    });
+  }
+
+  // ---------- 更多（移动端聚合页）：放不进底部标签的功能入口 ----------
+  function renderMore() {
+    var c = $('#content');
+    var items = [
+      { name: '便签 · 备忘', sub: '随手记事情', ico: 'note', act: 'go', view: 'note' },
+      { name: '网址导航', sub: '常用网站收藏', ico: 'link', act: 'go', view: 'links' },
+      { name: '通讯录', sub: '联系人速查', ico: 'users', act: 'go', view: 'contacts' },
+      { name: '数据备份', sub: '整站打包备份 / 恢复', ico: 'backup', act: 'tab', tab: 'data' },
+      { name: '外观主题', sub: '10 套风格切换', ico: 'sliders', act: 'tab', tab: 'theme' },
+      { name: '自定义设置', sub: '名称 / 布局 / 工具', ico: 'grid', act: 'tab', tab: 'basic' }
+    ];
+    var html = '<div class="hero"><div class="hero-left">' +
+      '<div class="hero-avatar">···</div>' +
+      '<div class="hero-text"><div class="hero-eyebrow">全部功能</div>' +
+      '<h2>更多</h2><p>其他功能都在这里，一个不少</p></div></div></div>';
+    html += '<div class="more-grid">';
+    items.forEach(function (it) {
+      html += '<button class="more-item" data-act="' + it.act + '"' + (it.view ? ' data-view="' + it.view + '"' : '') + (it.tab ? ' data-tab="' + it.tab + '"' : '') + '>' +
+        '<span class="mi-ico">' + svg(it.ico) + '</span>' +
+        '<span><b>' + esc(it.name) + '</b><br><i style="font-size:11px;color:var(--muted);font-weight:400">' + esc(it.sub) + '</i></span></button>';
+    });
+    html += '</div>';
+    c.innerHTML = html;
+    $$('.more-item', c).forEach(function (el) {
+      el.onclick = function () {
+        if (el.getAttribute('data-act') === 'go') route(el.getAttribute('data-view'));
+        else openDrawer(el.getAttribute('data-tab'));
+      };
     });
   }
 
@@ -1123,7 +1216,7 @@
     mask.hidden = false;
     d.innerHTML = '<button class="drawer-close" id="dClose">✕</button><h2>自定义工作台</h2><p class="dsub">所有改动只存在这台设备，刷新不丢</p>' +
       '<div class="seg" style="margin-bottom:20px">' +
-      '<button data-tab="basic">基本</button><button data-tab="theme">外观</button><button data-tab="tools">工具</button><button data-tab="data">数据</button></div>' +
+      '<button data-tab="basic">基本</button><button data-tab="layout">布局</button><button data-tab="theme">外观</button><button data-tab="tools">工具</button><button data-tab="data">数据</button></div>' +
       '<div id="dBody"></div>';
     $('#dClose').onclick = closeDrawer;
     mask.onclick = function (e) { if (e.target === mask) closeDrawer(); };
@@ -1137,6 +1230,8 @@
     if (!tab) { $$('#drawer .seg button')[0].click(); }
   }
   function closeDrawer() { $('#drawerMask').hidden = true; }
+  // 布局改动后：若当前正在首页，即时重渲染（抽屉是独立 DOM，不受影响）
+  function refreshHome() { if (currentRoute === 'home') renderHome(); }
 
   function renderTab(tab) {
     var b = $('#dBody');
@@ -1146,6 +1241,47 @@
         '<div class="hint">名称与问候语会显示在首页顶部，改完即时生效。</div>';
       $('#fName').oninput = function () { cfg.siteName = this.value; save(); applyTheme(); };
       $('#fGreet').oninput = function () { cfg.greeting = this.value; save(); };
+    } else if (tab === 'layout') {
+      var lay = cfg.cards || DEFAULT_CARDS;
+      var sizeLabel = { 4: '窄', 6: '半宽', 8: '宽', 12: '通栏' };
+      var rows = lay.order.map(function (id, i) {
+        var sz = parseInt(lay.size[id], 10) || 12;
+        var sizes = [4, 6, 8, 12].map(function (n) {
+          return '<button class="sz' + (n === sz ? ' on' : '') + '" data-sz="' + n + '" data-id="' + id + '">' + sizeLabel[n] + '</button>';
+        }).join('');
+        return '<div class="card-edit" data-id="' + id + '">' +
+          '<div class="ce-top"><b>' + esc(CARD_NAMES[id] || id) + '</b>' +
+          '<label class="ce-hide"><input type="checkbox" data-hide="' + id + '"' + (lay.hidden[id] ? ' checked' : '') + '>隐藏</label></div>' +
+          '<div class="ce-ctrl"><span class="ce-ord"><button data-up="' + i + '"' + (i === 0 ? ' disabled' : '') + '>↑</button><button data-down="' + i + '"' + (i === lay.order.length - 1 ? ' disabled' : '') + '>↓</button></span>' +
+          '<span class="ce-size">' + sizes + '</span></div></div>';
+      }).join('');
+      b.innerHTML = '<div class="hint" style="margin-bottom:14px">调整首页卡片的<b>上下顺序</b>与<b>宽度</b>；勾选「隐藏」后该卡不在首页显示。设置只存这台设备，改完回到首页即可看到。</div>' +
+        '<div class="card-edit-list">' + rows + '</div>' +
+        '<button class="btn ghost" id="cardReset" style="width:100%;margin-top:16px">恢复默认布局</button>';
+      function moveCard(idx, dir) {
+        var to = idx + dir; if (to < 0 || to >= lay.order.length) return;
+        var m = lay.order.splice(idx, 1)[0]; lay.order.splice(to, 0, m);
+        save(); renderTab('layout'); toast('顺序已保存'); refreshHome();
+      }
+      $$('.card-edit button[data-up]').forEach(function (btn) { btn.onclick = function () { moveCard(+btn.getAttribute('data-up'), -1); }; });
+      $$('.card-edit button[data-down]').forEach(function (btn) { btn.onclick = function () { moveCard(+btn.getAttribute('data-down'), 1); }; });
+      $$('.card-edit button[data-sz]').forEach(function (btn) {
+        btn.onclick = function () {
+          lay.size[btn.getAttribute('data-id')] = +btn.getAttribute('data-sz');
+          save(); renderTab('layout'); toast('宽度已保存'); refreshHome();
+        };
+      });
+      $$('.card-edit input[data-hide]').forEach(function (cb) {
+        cb.onchange = function () {
+          var id = cb.getAttribute('data-hide');
+          if (cb.checked) lay.hidden[id] = true; else delete lay.hidden[id];
+          save(); toast(cb.checked ? '已隐藏该卡' : '已显示该卡'); refreshHome();
+        };
+      });
+      $('#cardReset').onclick = function () {
+        cfg.cards = JSON.parse(JSON.stringify(DEFAULT_CARDS));
+        save(); renderTab('layout'); refreshHome(); toast('已恢复默认布局');
+      };
     } else if (tab === 'theme') {
       b.innerHTML = '<div class="field"><label>视觉风格 · 点一下整站切换（配色 / 圆角 / 阴影 / 头图 / 字体一起变）</label><div class="theme-cards" id="themeCards">' +
         THEMES.map(function (t) {
@@ -1258,7 +1394,7 @@
   // 刷新后回到上次所在页面（工具里刷新就还在工具里），只在本标签页会话内记住
   var startView = 'home';
   try { startView = sessionStorage.getItem('tq_last_route') || 'home'; } catch (e) {}
-  var validViews = ['home', 'tools', 'calendar', 'contacts', 'todo', 'links', 'note']
+  var validViews = ['home', 'tools', 'calendar', 'contacts', 'todo', 'links', 'note', 'more']
     .concat(cfg.tools.map(function (t) { return t.id; }));
   if (validViews.indexOf(startView) < 0) startView = 'home';
   applyTheme();
@@ -1266,6 +1402,12 @@
   route(startView);
   $('#btnTheme').onclick = function () { openDrawer('theme'); };
   $('#btnCustom').onclick = function () { openDrawer('basic'); };
+  // 移动端 App 外壳事件
+  if ($('#abTheme')) $('#abTheme').onclick = function () { openDrawer('theme'); };
+  if ($('#abCustom')) $('#abCustom').onclick = function () { openDrawer('basic'); };
+  $$('#tabBar .tab').forEach(function (b) {
+    b.onclick = function () { route(b.getAttribute('data-view')); };
+  });
   // 云服务异步同步（不影响首屏）：本地先渲染，云端数据到达后再增量更新
   initCloudSync();
 })();
