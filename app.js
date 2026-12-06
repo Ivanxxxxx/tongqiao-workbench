@@ -57,7 +57,8 @@
       { name: ' to be continued（可自行添加）', url: '#' }
     ],
     contacts: [],
-    note: ''
+    note: '',
+    schedule: []          // 工作日程：{id,date,time,type,title,note,done}，随 cfg 一起云同步
   };
   // 卡片布局迁移：补齐 order/size/hidden，保证老用户升级后结算卡自动后置
   function migrateCards(c) {
@@ -85,6 +86,7 @@
       });
       // 工具迁移：加班原生化 + 新增格式转换
       cfg.tools = migrateTools(cfg.tools);
+      if (!Array.isArray(cfg.schedule)) cfg.schedule = [];
       // 卡片布局迁移：补齐顺序/大小/隐藏（结算卡默认后置）
       cfg.cards = migrateCards(cfg.cards);
       // 主题迁移：老版 light/dark/warm/green → 新版风格 id
@@ -132,6 +134,7 @@
       Object.keys(r.data).forEach(function (k) { nc[k] = r.data[k]; });
       Object.keys(DEFAULT_CFG).forEach(function (k) { if (nc[k] === undefined) nc[k] = JSON.parse(JSON.stringify(DEFAULT_CFG[k])); });
       nc.tools = migrateTools(nc.tools);
+      if (!Array.isArray(nc.schedule)) nc.schedule = [];
       nc.cards = migrateCards(nc.cards);
       cfg = nc;
       localStorage.setItem(KEY, JSON.stringify(cfg));
@@ -391,7 +394,7 @@
   function loadScript(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=35';
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=36';
       s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
       document.head.appendChild(s);
     });
@@ -662,7 +665,45 @@
     return out;
   }
 
+  // ---------- 工作日程（日期 + 时间 + 分类 + 完成）----------
+  var EVENT_TYPES = {
+    work: { name: '工作' }, meeting: { name: '会议' }, task: { name: '任务' }, personal: { name: '个人' }
+  };
+  function eventKind(k) { return EVENT_TYPES[k] ? k : 'work'; }
+  function scheduleAll() {
+    return (cfg.schedule || []).filter(function (e) { return e && e.date && e.title; });
+  }
+  var calFilter = 'all', calQuery = '';   // 日程表页的筛选状态（首页不参与）
+  function evVisible(e) {
+    if (calFilter !== 'all' && eventKind(e.type) !== calFilter) return false;
+    if (calQuery && (String(e.title) + ' ' + String(e.note || '')).toLowerCase().indexOf(calQuery) < 0) return false;
+    return true;
+  }
+  function eventsOn(ds, filtered) {
+    return scheduleAll().filter(function (e) { return e.date === ds && (!filtered || evVisible(e)); }).sort(function (a, b) {
+      return String(a.time || '99:99').localeCompare(String(b.time || '99:99'));
+    });
+  }
+  function monthEvents(prefix, filtered) {
+    return scheduleAll().filter(function (e) {
+      return String(e.date).indexOf(prefix) === 0 && (!filtered || evVisible(e));
+    });
+  }
+  function evSummary(e) {
+    return (e.time ? e.time + ' ' : '') + EVENT_TYPES[eventKind(e.type)].name + ' · ' + e.title;
+  }
+  // 日程条目 HTML：日历格子里点它可直接打开编辑（不触发当天选中）
+  function evChip(e, mini) {
+    var k = eventKind(e.type);
+    if (mini) return '<i class="evdot ' + k + (e.done ? ' done' : '') + '" title="' + esc(evSummary(e)) + '"></i>';
+    return '<span class="cal-ev' + (e.done ? ' done' : '') + '" data-ev="' + esc(e.id) + '">' +
+      '<i class="evdot ' + k + '"></i>' +
+      (e.time ? '<b>' + esc(e.time) + '</b>' : '<b class="allday">全天</b>') +
+      '<em>' + esc(e.title) + '</em></span>';
+  }
+
   // ---------- 日历网格（首页迷你版与整页版共用）----------
+  // 图例语义：加班＝品牌色点；工作/会议/任务/个人＝各自分类色点，两者互不混淆
   function calendarGrid(year, month, byDate, mini) {
     var first = new Date(year, month, 1).getDay();
     var days = new Date(year, month + 1, 0).getDate();
@@ -684,15 +725,28 @@
       var ot = byDate[ds];
       var hasOt = ot && ot.hours > 0;
       if (hasOt) cls += ' hasot';
+      var evs = eventsOn(ds, !mini);
+      if (evs.length) cls += ' hasev';
       var title = ds + (info ? ' · ' + info.name : (dow === 0 || dow === 6 ? ' · 周末' : ''));
       if (hasOt) title += ' · 加班 ' + fmtNum(ot.hours) + ' 小时';
+      if (evs.length) title += ' · 日程 ' + evs.map(evSummary).join('；');
       var flags = '';
       if (info && info.kind === 'holiday') flags += '<i class="cal-badge rest">休</i>';
       if (info && info.kind === 'workday') flags += '<i class="cal-badge work">班</i>';
       if (hasOt) flags += mini ? '<i class="cal-otdot"></i>' : '<i class="cal-badge ot">' + fmtNum(ot.hours) + 'h</i>';
+      var body = '';
+      if (mini) {
+        if (evs.length) {
+          body = '<span class="cal-evdots">' + evs.slice(0, 3).map(function (e) { return evChip(e, true); }).join('') +
+            (evs.length > 3 ? '<i class="evmore">+' + (evs.length - 3) + '</i>' : '') + '</span>';
+        }
+      } else if (evs.length) {
+        body = '<span class="cal-evlist">' + evs.slice(0, 2).map(function (e) { return evChip(e, false); }).join('') +
+          (evs.length > 2 ? '<i class="evmore">还有 ' + (evs.length - 2) + ' 项</i>' : '') + '</span>';
+      }
       html += '<div class="' + cls + '" data-date="' + ds + '" title="' + esc(title) + '">' +
         '<span class="cal-d">' + d + '</span>' +
-        (flags ? '<span class="cal-flags">' + flags + '</span>' : '') + '</div>';
+        (flags ? '<span class="cal-flags">' + flags + '</span>' : '') + body + '</div>';
     }
     html += '</div>';
     return html;
@@ -702,7 +756,8 @@
       '<span><i class="lg-weekend"></i>周末</span>' +
       '<span><i class="lg-holiday"></i>法定节假日（休）</span>' +
       '<span><i class="lg-makeup"></i>调休上班（班）</span>' +
-      '<span><i class="lg-ot"></i>有加班</span></div>';
+      '<span><i class="lg-ot"></i>加班</span>' +
+      '<span><i class="lg-ev"></i>日程（工作/会议/任务/个人）</span></div>';
   }
   function holistHTML(year, month) {
     var hs = monthHolidays(year, month);
@@ -832,6 +887,7 @@
   // ---------- 首页：数据仪表盘 ----------
   function renderHome() {
     var c = $('#content');
+    calFilter = 'all'; calQuery = '';   // 回到首页不保留日程表里的筛选
     var d = new Date();
     var week = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
     var dateStr = d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + week;
@@ -864,15 +920,16 @@
     var cardsHTML = {};
 
     // 日历
+    var hPrefix = hYear + '-' + pad2(hMonth + 1);
     cardsHTML.calendar = '<section class="bento-card" data-card="calendar">' +
-      '<div class="bento-head"><h3>日历</h3><span class="count">本月 ' + otDays(byDate, hYear, hMonth) + ' 天有加班</span></div>' +
+      '<div class="bento-head"><h3>日历</h3><span class="count">本月 ' + monthEvents(hPrefix).length + ' 项日程 · ' + otDays(byDate, hYear, hMonth) + ' 天加班</span></div>' +
       '<div class="cal-nav"><button id="hPrev">‹ 上月</button><div class="cal-title" id="hTitle">' + hYear + ' 年 ' + (hMonth + 1) + ' 月</div>' +
       '<button id="hNext">下月 ›</button><button id="hToday" class="cal-today">本月</button></div>' +
       '<div id="homeCalBody">' + calendarGrid(hYear, hMonth, byDate, true) + '</div>' +
       '<div class="cal-footline"><span id="homeCalNote">' + holistHTML(hYear, hMonth) + '</span>' +
-      '<span class="cal-tapinfo" id="homeCalTap">点一下日期，看那天有没有加班</span></div>' +
+      '<span class="cal-tapinfo" id="homeCalTap">点日期看当天安排；红点＝加班，彩色点＝日程</span></div>' +
       '<div class="bento-foot">' + calLegend() +
-      '<button class="link-btn" data-view="calendar">完整日历 →</button></div></section>';
+      '<button class="link-btn" data-view="calendar">日程表 →</button></div></section>';
 
     // 便签
     cardsHTML.note = '<section class="bento-card note-big" data-card="note">' +
@@ -949,14 +1006,14 @@
           var parts = [ds.slice(5) + ' ' + ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][dow]];
           if (info) parts.push(info.name);
           else if (dow === 0 || dow === 6) parts.push('周末');
+          var evs = eventsOn(ds);
+          if (evs.length) parts.push('日程 ' + evs.slice(0, 2).map(evSummary).join('、') + (evs.length > 2 ? ' 等' + evs.length + '项' : ''));
           if (ot2 && ot2.hours > 0) {
             parts.push('加班 ' + fmtNum(ot2.hours) + ' 小时 · ¥' + fmtNum(ot2.sub));
-            var r = ot2.items[ot2.items.length - 1];
-            if (r && r.reason) parts.push(r.reason);
           } else {
-            parts.push('没有加班记录');
+            parts.push('没有加班');
           }
-          $('#homeCalTap').textContent = parts.join(' · ');
+          $('#homeCalTap').textContent = parts.join(' · ') + (evs.length ? ' · 点「日程表」编辑' : '');
         };
       });
     }
@@ -965,7 +1022,7 @@
       body.innerHTML = calendarGrid(hYear, hMonth, groupByDate(), true);
       $('#hTitle').textContent = hYear + ' 年 ' + (hMonth + 1) + ' 月';
       $('#homeCalNote').innerHTML = holistHTML(hYear, hMonth);
-      $('#homeCalTap').textContent = '点一下日期，看那天有没有加班';
+      $('#homeCalTap').textContent = '点日期看当天安排；红点＝加班，彩色点＝日程';
       bindHomeCalCells();
     }
     bindHomeCalCells();
@@ -1073,64 +1130,216 @@
     var c = $('#content');
     var now = new Date();
     if (calYear == null) { calYear = now.getFullYear(); calMonth = now.getMonth(); }
-    // 按日期聚合加班记录
     var byDate = groupByDate();
-    // 该月汇总
-    var prefix = calYear + '-' + pad2(calMonth + 1);
-    var mHours = 0, mSub = 0, mDays = 0;
-    Object.keys(byDate).forEach(function (d) {
-      if (d.indexOf(prefix) === 0) { mHours += byDate[d].hours; mSub += byDate[d].sub; if (byDate[d].hours > 0) mDays++; }
-    });
+    var month = calYear + '-' + pad2(calMonth + 1);
+    var editingId = null;
+    function uid2() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+    function findEv(id) { return scheduleAll().filter(function (e) { return e.id === id; })[0] || null; }
+    function dateLabel(ds) {
+      var di = dayInfo(ds), dow = new Date(mkDate(ds)).getDay();
+      return (di ? di.name : (dow === 0 || dow === 6 ? '周末' : '工作日')) +
+        ' · 周' + ['日', '一', '二', '三', '四', '五', '六'][dow];
+    }
 
+    // 顶部：日程数量才是这里的主信息（加班统计只在首页看）
     var html = '<div class="hero"><div class="hero-left"><div class="hero-avatar">历</div>' +
-      '<div class="hero-text"><div class="hero-eyebrow">工作日历</div><h2>' + calYear + '年' + (calMonth + 1) + '月</h2>' +
-      '<p>周末与法定节假日高亮显示，「休」为放假日、「班」为调休上班日，点日期看当天加班明细</p></div></div>' +
-      '<div class="hero-stamp">本月 ' + mDays + ' 天加班</div></div>';
+      '<div class="hero-text"><div class="hero-eyebrow">工作日历 · 日程表</div><h2>' + calYear + '年' + (calMonth + 1) + '月</h2>' +
+      '<p>点日期安排工作、会议和任务；彩色点是日程，红点是加班，两者互不混淆</p></div></div>' +
+      '<div class="hero-stamp">本月 ' + monthEvents(month).length + ' 项日程</div></div>';
 
-    // 月度小结
-    html += '<div class="cal-summary"><div class="cal-sum"><span>本月加班时长</span><b>' + fmtNum(mHours) + ' <i>小时</i></b></div>' +
-      '<div class="cal-sum"><span>本月补贴</span><b>¥ ' + fmtNum(mSub) + '</b></div>' +
-      '<div class="cal-sum"><span>加班天数</span><b>' + mDays + ' <i>天</i></b></div></div>';
+    // 工具栏：搜索 + 分类筛选 + 新增（与常见日程 App 一致）
+    html += '<div class="cal-toolbar">' +
+      '<div class="cal-search"><input id="calSearch" placeholder="搜索日程标题或备注" value="' + esc(calQuery) + '"><button id="calSearchClear" title="清空搜索">×</button></div>' +
+      '<div class="cal-filters" id="calFilters">' + [['all', '全部'], ['work', '工作'], ['meeting', '会议'], ['task', '任务'], ['personal', '个人']].map(function (p) {
+        return '<button class="fchip' + (calFilter === p[0] ? ' on' : '') + '" data-f="' + p[0] + '">' + p[1] + '</button>';
+      }).join('') + '</div>' +
+      '<button class="btn-primary-sm" id="calAdd">＋ 新增日程</button></div>';
 
-    // 日历网格（与首页共用 calendarGrid，周末/节假日高亮规则完全一致）
     html += '<div class="cal-card"><div class="cal-nav">' +
       '<button id="calPrev">‹ 上月</button><div class="cal-title">' + calYear + ' 年 ' + (calMonth + 1) + ' 月</div><button id="calNext">下月 ›</button>' +
-      '<button id="calToday" class="cal-today">回到本月</button></div>';
-    html += calendarGrid(calYear, calMonth, byDate, false);
-    html += holistHTML(calYear, calMonth) + calLegend() + '</div>';
+      '<button id="calToday" class="cal-today">回到本月</button></div>' +
+      '<div id="calGridWrap">' + calendarGrid(calYear, calMonth, byDate, false) + '</div>' +
+      holistHTML(calYear, calMonth) + calLegend() + '</div>';
 
-    // 点选日期的明细区
-    html += '<div class="cal-detail" id="calDetail"><div class="empty"><span class="empty-ico">' + svg('calendar') + '</span><span>点上面的日期，看当天加班明细</span></div></div>';
+    html += '<div class="cal-detail" id="calDetail"></div>';
+    html += '<section class="cal-listcard"><div class="bento-head"><h3>本月日程清单</h3><span class="count" id="calListCount"></span></div>' +
+      '<div id="calMonthList"></div></section>';
+
+    // 新增/编辑弹窗：手机端从底部升起，桌面端居中
+    html += '<div class="ev-mask" id="evMask"><div class="ev-dialog" id="evDialog">' +
+      '<div class="ev-dlg-head"><h3 id="evDlgTitle">新增日程</h3><button id="evClose" title="关闭">×</button></div>' +
+      '<div class="ev-dlg-body">' +
+        '<label><span>日期 *</span><input id="evDate" type="date"></label>' +
+        '<label><span>时间 <i>留空为全天</i></span><input id="evTime" type="time" step="60"></label>' +
+        '<label><span>分类</span><select id="evType"><option value="work">工作</option><option value="meeting">会议</option><option value="task">任务</option><option value="personal">个人</option></select></label>' +
+        '<label class="wide"><span>标题 *</span><input id="evTitle" placeholder="如：侨联换届工作碰头会"></label>' +
+        '<label class="wide"><span>备注</span><textarea id="evNote" rows="3" placeholder="地点、参加人、要准备的材料…"></textarea></label>' +
+      '</div>' +
+      '<div class="ev-dlg-foot"><button class="ev-del" id="evDel">删除</button><span class="spacer"></span>' +
+        '<button class="ev-ghost" id="evCancel">取消</button><button class="ev-save" id="evSave">保存</button></div>' +
+      '</div></div>';
 
     c.innerHTML = html;
 
+    // ---------- 当天明细 ----------
+    function renderDetail(ds) {
+      var box = $('#calDetail'); if (!box) return;
+      if (!ds) {
+        box.innerHTML = '<div class="empty"><span class="empty-ico">' + svg('calendar') + '</span><span>点上面的日期，查看或安排当天日程</span></div>';
+        return;
+      }
+      var evs = eventsOn(ds, true), ot = byDate[ds];
+      var rows = evs.map(function (e) {
+        var k = eventKind(e.type);
+        return '<div class="ev-row' + (e.done ? ' done' : '') + '" data-id="' + esc(e.id) + '">' +
+          '<button class="ev-check' + (e.done ? ' on' : '') + '" data-act="toggle" title="标记完成">' + (e.done ? '✓' : '') + '</button>' +
+          '<div class="ev-main"><div class="ev-title"><i class="evdot ' + k + '"></i>' + esc(e.title) + '</div>' +
+          '<div class="ev-meta"><span class="ev-kind ' + k + '">' + EVENT_TYPES[k].name + '</span>' +
+          (e.time ? '<span>' + esc(e.time) + '</span>' : '<span>全天</span>') +
+          (e.note ? '<span class="ev-note">' + esc(e.note) + '</span>' : '') + '</div></div>' +
+          '<button class="ev-edit" data-act="edit">编辑</button><button class="ev-remove" data-act="del">删</button></div>';
+      }).join('');
+      var otLine = ot && ot.hours > 0
+        ? '<div class="ev-otline">当天加班 ' + fmtNum(ot.hours) + ' 小时 · 补贴 ¥' + fmtNum(ot.sub) + '（在加班统计里维护）</div>' : '';
+      box.innerHTML = '<div class="panel-head"><h3>' + esc(ds) + ' · ' + esc(dateLabel(ds)) + '</h3><span class="count">' + evs.length + ' 项日程</span></div>' +
+        (rows ? '<div class="ev-rows">' + rows + '</div>' : '<div class="empty"><span class="empty-ico">' + svg('calendar') + '</span><span>这一天还没安排工作，点下面按钮记一笔</span></div>') +
+        otLine +
+        '<div class="ev-addbar"><button id="evAddHere">＋ 添加这一天的日程</button></div>';
+
+      $$('.ev-row', box).forEach(function (row) {
+        var id = row.getAttribute('data-id');
+        $$('[data-act]', row).forEach(function (b) {
+          b.onclick = function () {
+            var a = b.getAttribute('data-act'), e = findEv(id); if (!e) return;
+            if (a === 'toggle') { e.done = !e.done; save(); renderCalendar(); }
+            else if (a === 'edit') openDialog(id);
+            else if (a === 'del') {
+              if (!window.confirm('删除日程「' + e.title + '」？')) return;
+              cfg.schedule = scheduleAll().filter(function (x) { return x.id !== id; });
+              save(); renderCalendar(); toast('日程已删除');
+            }
+          };
+        });
+      });
+      if ($('#evAddHere')) $('#evAddHere').onclick = function () { openDialog(null, ds); };
+    }
+
+    // ---------- 本月清单 ----------
+    function monthListHTML() {
+      var evs = monthEvents(month, true);
+      var count = $('#calListCount'); if (count) count.textContent = evs.length + ' 项';
+      if (!evs.length) return '<div class="empty"><span class="empty-ico">' + svg('note') + '</span><span>本月没有符合条件的日程</span></div>';
+      var groups = {}, order = [];
+      evs.forEach(function (e) { if (!groups[e.date]) { groups[e.date] = []; order.push(e.date); } groups[e.date].push(e); });
+      return order.map(function (ds) {
+        return '<div class="cal-list-day" data-date="' + esc(ds) + '"><b>' + esc(ds.slice(5)) + ' <i>' + esc(dateLabel(ds)) + '</i></b>' +
+          groups[ds].map(function (e) {
+            return '<span class="cal-list-ev" data-ev="' + esc(e.id) + '"><i class="evdot ' + eventKind(e.type) + (e.done ? ' done' : '') + '"></i>' +
+              (e.time ? esc(e.time) + ' ' : '') + esc(e.title) + '</span>';
+          }).join('') + '</div>';
+      }).join('');
+    }
+    function bindMonthList() {
+      $$('#calMonthList .cal-list-day', c).forEach(function (day) {
+        day.onclick = function (ev) {
+          var item = ev.target.closest ? ev.target.closest('.cal-list-ev') : null;
+          var id = item && item.getAttribute('data-ev');
+          if (id) { openDialog(id); return; }
+          selectDate(day.getAttribute('data-date'));
+        };
+      });
+    }
+
+    function selectDate(ds) {
+      selDate = ds;
+      $$('#calGridWrap .cal-cell.selected', c).forEach(function (x) { x.classList.remove('selected'); });
+      var cell = $('#calGridWrap .cal-cell[data-date="' + ds + '"]'); if (cell) cell.classList.add('selected');
+      renderDetail(ds);
+    }
+    function bindCells() {
+      $$('#calGridWrap .cal-cell[data-date]', c).forEach(function (cell) {
+        cell.onclick = function (e) {
+          if (e.target.closest && e.target.closest('.cal-ev')) return;   // 点日程条由单独处理
+          selectDate(cell.getAttribute('data-date'));
+        };
+      });
+      $$('#calGridWrap .cal-ev', c).forEach(function (chip) {
+        chip.onclick = function (e) { e.stopPropagation(); openDialog(chip.getAttribute('data-ev')); };
+      });
+    }
+    function repaintFiltered() {
+      $('#calGridWrap').innerHTML = calendarGrid(calYear, calMonth, byDate, false);
+      $('#calMonthList').innerHTML = monthListHTML();
+      bindCells(); bindMonthList(); renderDetail(selDate);
+    }
+
+    // ---------- 弹窗 ----------
+    function openDialog(id, presetDate) {
+      var e = id ? findEv(id) : null;
+      editingId = e ? e.id : null;
+      $('#evDlgTitle').textContent = e ? '编辑日程' : '新增日程';
+      $('#evDate').value = e ? e.date : (presetDate || selDate || dstr(new Date()));
+      $('#evTime').value = e ? (e.time || '') : '';
+      $('#evType').value = e ? eventKind(e.type) : 'work';
+      $('#evTitle').value = e ? e.title : '';
+      $('#evNote').value = e ? (e.note || '') : '';
+      $('#evDel').style.display = e ? '' : 'none';
+      $('#evMask').classList.add('show');
+      setTimeout(function () { $('#evTitle').focus(); }, 60);
+    }
+    function closeDialog() { $('#evMask').classList.remove('show'); editingId = null; }
+    function saveDialog() {
+      var date = $('#evDate').value, title = $('#evTitle').value.trim();
+      if (!date) { toast('请选择日期'); return; }
+      if (!title) { toast('请填写日程标题'); return; }
+      var wasEditing = !!editingId;
+      var old = editingId ? findEv(editingId) : null;
+      var rec = {
+        id: editingId || uid2(), date: date, time: $('#evTime').value || '',
+        type: eventKind($('#evType').value), title: title, note: $('#evNote').value.trim(),
+        done: old ? !!old.done : false
+      };
+      if (editingId) {
+        cfg.schedule = scheduleAll().map(function (x) { return x.id === editingId ? rec : x; });
+      } else {
+        if (!Array.isArray(cfg.schedule)) cfg.schedule = [];
+        cfg.schedule.push(rec);
+      }
+      save(); closeDialog();
+      var p = date.split('-'); calYear = +p[0]; calMonth = +p[1] - 1;
+      selDate = date; renderCalendar(); toast(wasEditing ? '日程已更新' : '日程已添加');
+    }
+    window.TQOpenEvent = openDialog;
+
+    // ---------- 绑定 ----------
     $('#calPrev').onclick = function () { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderCalendar(); };
     $('#calNext').onclick = function () { calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } renderCalendar(); };
-    $('#calToday').onclick = function () { calYear = now.getFullYear(); calMonth = now.getMonth(); renderCalendar(); };
-    $$('.cal-cell[data-date]', c).forEach(function (cell) {
-      cell.onclick = function () {
-        var ds = cell.getAttribute('data-date');
-        // 选中高亮
-        $$('.cal-cell.selected', c).forEach(function (x) { x.classList.remove('selected'); });
-        cell.classList.add('selected');
-        selDate = ds;
-        var info = byDate[ds];
-        var di = dayInfo(ds);
-        var box = $('#calDetail');
-        var dow = new Date(mkDate(ds)).getDay();
-        var tagText = di ? di.name : ((dow === 0 || dow === 6) ? '周末' : '工作日');
-        if (!info || !info.items.length) {
-          box.innerHTML = '<div class="panel-head"><h3>' + ds + ' · ' + esc(tagText) + '</h3><span class="count">无加班记录</span></div><div class="empty"><span class="empty-ico">' + svg('calendar') + '</span><span>这一天没有加班记录</span></div>';
-          return;
-        }
-        var rows = info.items.map(function (e) {
-          return '<div class="recent-row"><span class="rtype type-' + esc(e.type) + '">' + (TYPE_LABEL[e.type] || '其他') + '</span>' +
-            '<div class="rdesc">' + esc(e.reason || '加班') + '　' + esc(e.start || '') + '-' + esc(e.end || '') + '</div>' +
-            '<div class="rhours"><b>' + fmtNum(e.hours) + '</b> h</div><div class="rsub">¥' + fmtNum(entrySubsidy(e.type, e.hours)) + '</div></div>';
-        }).join('');
-        box.innerHTML = '<div class="panel-head"><h3>' + ds + ' · ' + esc(tagText) + '</h3><span class="count">' + info.items.length + ' 条 · 合计 ' + fmtNum(info.hours) + 'h / ¥' + fmtNum(info.sub) + '</span></div><div class="recent-list">' + rows + '</div>';
+    $('#calToday').onclick = function () {
+      calYear = now.getFullYear(); calMonth = now.getMonth(); selDate = dstr(now); renderCalendar();
+    };
+    $('#calAdd').onclick = function () { openDialog(null); };
+    $('#calSearch').oninput = function () { calQuery = this.value.trim().toLowerCase(); repaintFiltered(); };
+    $('#calSearchClear').onclick = function () { $('#calSearch').value = ''; calQuery = ''; repaintFiltered(); };
+    $$('#calFilters .fchip', c).forEach(function (b) {
+      b.onclick = function () {
+        calFilter = b.getAttribute('data-f');
+        $$('#calFilters .fchip', c).forEach(function (x) { x.classList.toggle('on', x === b); });
+        repaintFiltered();
       };
     });
+    $('#evClose').onclick = $('#evCancel').onclick = closeDialog;
+    $('#evMask').onclick = function (e) { if (e.target === $('#evMask')) closeDialog(); };
+    $('#evSave').onclick = saveDialog;
+    $('#evDel').onclick = function () {
+      var e = editingId && findEv(editingId); if (!e) return;
+      if (!window.confirm('删除日程「' + e.title + '」？')) return;
+      cfg.schedule = scheduleAll().filter(function (x) { return x.id !== editingId; });
+      save(); closeDialog(); renderCalendar(); toast('日程已删除');
+    };
+
+    $('#calMonthList').innerHTML = monthListHTML();
+    bindCells(); bindMonthList();
+    renderDetail(selDate);
   }
 
   // ---------- 通讯录 ----------
