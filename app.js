@@ -381,7 +381,7 @@
   function loadScript(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=30';
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=31';
       s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
       document.head.appendChild(s);
     });
@@ -574,6 +574,35 @@
     return parts.join('　·　');
   }
   function dayInfo(ds) { return holidayMap()[ds] || null; }
+  // ---------- 加班类型自动识别（供加班工具调用，复用官方节假日表，口径与日历一致）----------
+  // 返回 {type:'holiday|weekend|weekday', label, reason, warn, known}
+  // 规则：法定节假日放假区间→法定节假日；调休上班日→工作日；普通周六日→双休日；其余→工作日
+  function autoDayType(ds) {
+    ds = String(ds || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) return null;
+    var info = holidayMap()[ds] || null;
+    var d = mkDate(ds);
+    var dow = d.getDay();            // 0=周日 6=周六
+    var y = +ds.slice(0, 4);
+    var known = !!HOLIDAY_TABLE[y];
+    var type, label, reason;
+    if (info && info.kind === 'holiday') {
+      type = 'holiday'; label = '法定节假日';
+      reason = ds.slice(5).replace('-', '月') + '日 ' + (info.name || '放假') + ' → 法定节假日（30元/h，封顶240）';
+    } else if (info && info.kind === 'workday') {
+      type = 'weekday'; label = '工作日';
+      reason = ds.slice(5).replace('-', '月') + '日 调休上班 → 按工作日（15元/h，封顶80）';
+    } else if (dow === 0 || dow === 6) {
+      type = 'weekend'; label = '双休日';
+      reason = (dow === 0 ? '周日' : '周六') + ' → 双休日（20元/h，封顶160）';
+    } else {
+      type = 'weekday'; label = '工作日';
+      reason = '周' + '一二三四五'.charAt(dow - 1) + ' → 工作日（15元/h，封顶80）';
+    }
+    var warn = known ? '' : '（' + y + '年节假日安排未收录，仅按周末判断，请核对）';
+    return { type: type, label: label, reason: reason, warn: warn, known: known };
+  }
+  window.TQAutoDayType = autoDayType;
   // 某月内的法定节假日区间（用于日历下方文字提示）
   function monthHolidays(year, month) {
     var t = HOLIDAY_TABLE[year];
