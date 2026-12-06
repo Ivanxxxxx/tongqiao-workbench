@@ -163,7 +163,17 @@
       '</div>';
 
     bind();
+    syncTypeVisibility();
     refresh();
+  }
+
+  // 自动识别开关 ⇄ 类型下拉显隐：开→隐藏下拉（系统自动填），关→显示下拉（手动选）
+  function syncTypeVisibility() {
+    var sw = $('fAuto'), sel = $('fType');
+    if (!sw || !sel) return;
+    sel.style.display = sw.checked ? 'none' : '';
+    var wrap = sel.parentNode;   // label.ot-field
+    if (wrap) wrap.classList.toggle('auto-on', !!sw.checked);
   }
 
   // 根据日期自动识别加班类型（复用工作台官方节假日表），并套用补贴规则
@@ -266,6 +276,7 @@
     $('btnAdd').textContent = '添加记录'; $('otFormTitle').textContent = '录入加班记录';
     $('formTip').textContent = '';
     var tip = $('autoTip'); if (tip) { tip.textContent = ''; tip.className = 'ot-autodetect'; }
+    syncTypeVisibility();
     updatePreview();
   }
   function addOrUpdate() {
@@ -400,8 +411,8 @@
     $('fStart').addEventListener('change', function () { updatePreview(); autoDetect(false); });
     $('fEnd').addEventListener('change', function () { updatePreview(); autoDetect(false); });
     $('fDate').addEventListener('change', function () { autoDetect(false); });
-    // 开关切换是用户主动操作：解除锁定并强制刷新
-    $('fAuto').addEventListener('change', function () { autoForced = false; autoDetect(true); });
+    // 开关切换是用户主动操作：解除锁定、切换类型下拉显隐并强制刷新
+    $('fAuto').addEventListener('change', function () { autoForced = false; syncTypeVisibility(); autoDetect(true); });
     // 用户手动改类型：本次录入不再自动覆盖，但仍显示识别建议
     $('fType').addEventListener('change', function () {
       var tip = $('autoTip');
