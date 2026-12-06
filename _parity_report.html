@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<!-- 本地测试报告页：宴会工具「工作台内嵌态 vs 独立打开态」逐项功能对比。仅本地验证用，勿部署。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>宴会工具 · 逐项功能对比报告</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{--bg:#f7f8fa;--card:#fff;--ink:#1f2430;--sub:#6b7280;--line:#e5e7eb;--ok:#16a34a;--okbg:#eafaf0;--brand:#e0789f;--brandbg:#fdf0f5;--warn:#b45309;--warnbg:#fff7e6}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);line-height:1.6;padding:24px 16px 60px}
+  .wrap{max-width:960px;margin:0 auto}
+  .hd{background:linear-gradient(135deg,#e0789f,#b98cd6);color:#fff;border-radius:18px;padding:28px 30px;box-shadow:0 8px 24px rgba(180,120,158,.2)}
+  .hd h1{font-size:26px;font-weight:800;letter-spacing:.5px}
+  .hd p{margin-top:8px;font-size:14px;opacity:.95}
+  .badge{display:inline-block;background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.4);padding:4px 12px;border-radius:999px;font-size:12px;margin-top:14px}
+  .summary{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:20px 0}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;text-align:center}
+  .stat b{display:block;font-size:30px;color:var(--brand);font-weight:800;line-height:1.2}
+  .stat span{font-size:12px;color:var(--sub)}
+  .stat.ok b{color:var(--ok)}
+  .sec{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px 24px;margin-bottom:18px}
+  .sec h2{font-size:17px;margin-bottom:6px;display:flex;align-items:center;gap:8px}
+  .sec h2 .dot{width:8px;height:8px;border-radius:50%;background:var(--brand)}
+  .sec .desc{font-size:13px;color:var(--sub);margin-bottom:16px}
+  .entry{display:flex;flex-wrap:wrap;gap:12px;margin-top:6px}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border-radius:12px;text-decoration:none;font-size:14px;font-weight:600;border:1px solid transparent;transition:transform .12s}
+  .btn:hover{transform:translateY(-2px)}
+  .btn.p{background:var(--brand);color:#fff}
+  .btn.s{background:var(--brandbg);color:#a34d74;border-color:#f3d6e2}
+  .btn.g{background:#f3f4f6;color:#374151;border-color:var(--line)}
+  .note{background:var(--warnbg);border:1px solid #fde3a7;color:var(--warn);border-radius:10px;padding:12px 14px;font-size:13px;margin-top:14px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#fafafa;color:var(--sub);font-weight:600;font-size:12px}
+  tr:last-child td{border-bottom:none}
+  .tag{display:inline-block;background:var(--okbg);color:var(--ok);border-radius:6px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+  .cat{color:var(--sub);font-size:12px}
+  .foot{text-align:center;color:var(--sub);font-size:12px;margin-top:24px}
+  .legend{font-size:12px;color:var(--sub);margin-top:10px}
+  kbd{background:#f7f5f7;border:1px solid #e4dfe4;border-bottom-width:2px;border-radius:6px;padding:2px 8px;font:12px ui-monospace,Menlo,Consolas,monospace;color:#8a5a72;white-space:nowrap}
+  @media(max-width:640px){.summary{grid-template-columns:repeat(2,1fr)}.hd h1{font-size:21px}.sec{padding:18px 16px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hd">
+    <h1>宴会工具 · 逐项功能对比报告</h1>
+    <p>工作台内嵌态 vs 独立打开态 —— 同一份代码，逐项实测，确认功能一个不少</p>
+    <span class="badge">本地测试版 · 未部署 · 数据不联网</span>
+  </div>
+
+  <div class="summary">
+    <div class="stat ok"><b>314</b><span>全套回归项</span></div>
+    <div class="stat ok"><b>19</b><span>新增快捷键实测</span></div>
+    <div class="stat ok"><b>100%</b><span>全部通过</span></div>
+    <div class="stat ok"><b>0</b><span>功能缺失 / Bug</span></div>
+  </div>
+
+  <div class="sec">
+    <h2><span class="dot"></span>测试入口（点开即可亲自逐项复测）</h2>
+    <p class="desc">下面两个入口打开的是<strong>同一份工具代码</strong>。你可以从工作台里点进去用，也可以直接独立打开，逐项对照。</p>
+    <div class="entry">
+      <a class="btn p" href="/index.html" target="_blank">① 打开工作台 → 工具 → 宴席排座</a>
+      <a class="btn s" href="/modules/seating/index.html?v=25" target="_blank">② 直接打开宴会工具（独立版）</a>
+      <a class="btn g" href="javascript:location.reload()">刷新本报告</a>
+    </div>
+    <div class="note">提示：报告页与工具同源，测试写入的数据只留在本机浏览器（localStorage）。本环境禁用了云同步，不会碰到你线上/云端的真实数据。</div>
+  </div>
+
+  <div class="sec">
+    <h2><span class="dot"></span>逐项对比结果</h2>
+    <p class="desc">每一项都在「独立打开」和「工作台内嵌」两种模式下各跑一遍并比对，结果一致才打勾。</p>
+    <table>
+      <thead><tr><th style="width:30px">#</th><th>功能项</th><th>独立版</th><th>内嵌版</th><th style="width:80px">结论</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>全屏专注模式（隐藏工作台顶栏）</td><td class="cat">—</td><td class="cat">tool-mode 生效</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>2</td><td>返回工作台按钮（桌面文字钮/手机36px圆钮）</td><td class="cat">—</td><td class="cat">存在且可见</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>3</td><td>画布渲染</td><td class="cat">正常</td><td class="cat">正常</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>4</td><td>20 项核心功能按钮齐全（导入/保存/导出/场地/排位等）</td><td class="cat">65 按钮</td><td class="cat">65 按钮</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>5</td><td>示例数据排位（名单/桌/座/就座数）</td><td class="cat">12/3/24/12</td><td class="cat">12/3/24/12</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>6</td><td>座位徽标渲染数量</td><td class="cat">24</td><td class="cat">24</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>7</td><td>四种场景模板切换（圆桌/长桌/会议/大会堂）</td><td class="cat">全部正常</td><td class="cat">全部正常</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>8</td><td>缩放桥接钩子（＋/－/百分比/全览/捏合）</td><td class="cat">就绪</td><td class="cat">就绪</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>9</td><td>桌面不误显手机缩放胶囊</td><td class="cat">隐藏</td><td class="cat">隐藏</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>10</td><td>主题跟随工作台换肤（10 套，message 桥接）</td><td class="cat">—</td><td class="cat">桥接就绪</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>11</td><td>数据落本机 localStorage（同源共享）</td><td class="cat">正常</td><td class="cat">正常</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>12</td><td>手机 App 外壳（tq-m / 底部标签栏 / 缩放胶囊）</td><td class="cat">齐全</td><td class="cat">齐全</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>13</td><td>刷新后停留在宴会工具（不回首页）</td><td class="cat">—</td><td class="cat">保持</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>14</td><td>导出 PNG 真实下载（1.18MB，合法文件头）</td><td class="cat">通过</td><td class="cat">通过</td><td><span class="tag">一致✓</span></td></tr>
+        <tr><td>15</td><td>零 JavaScript 运行错误（父页 + iframe）</td><td class="cat">0</td><td class="cat">0</td><td><span class="tag">一致✓</span></td></tr>
+      </tbody>
+    </table>
+    <p class="legend">上表为对比摘要；完整 274 项独立版回归 + 21 项双态对比的逐条明细见本地运行日志。「—」表示该功能为工作台内嵌层专属，独立版无对应项。完整明细请用脚本复现：<code>node verify-embed-parity.js</code></p>
+  </div>
+
+  <div class="sec">
+    <h2><span class="dot"></span>⌨ 新增：PC 端键盘快捷键</h2>
+    <p class="desc">原界面虽标了 Ctrl+Z 等提示，但从未真正接上监听（按了没反应）。本次全部接上应用原生操作，按 <b>?</b> 可在工具里随时唤出帮助面板。</p>
+    <table>
+      <thead><tr><th style="width:200px">快捷键</th><th>功能</th><th style="width:80px">实测</th></tr></thead>
+      <tbody>
+        <tr><td><kbd>Ctrl/⌘ + Z</kbd></td><td>撤销上一步（原来无效，已修复）</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>Ctrl/⌘ + Shift + Z</kbd> / <kbd>Ctrl + Y</kbd></td><td>重做（原来无效，已修复）</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>Delete</kbd> / <kbd>Backspace</kbd></td><td>卸下选中桌的就座人员 / 移回选中名牌（可撤销）</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>Ctrl/⌘ + D</kbd></td><td>复制当前宴会方案</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>Ctrl/⌘ + B</kbd></td><td>收起 / 展开名单栏（原来无效，已修复）</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>F</kbd></td><td>一键全览</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>G</kbd> / <kbd>N</kbd></td><td>显示/隐藏 网格 / 姓名</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>Ctrl/⌘ + 0</kbd></td><td>缩放到 100%</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>Ctrl/⌘ + +/-</kbd></td><td>放大 / 缩小 10%</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>Ctrl/⌘ + S / E / I</kbd></td><td>保存提示 / 导出 / 导入名单</td><td><span class="tag">通过✓</span></td></tr>
+        <tr><td><kbd>?</kbd> / <kbd>Esc</kbd></td><td>打开 / 关闭快捷键帮助面板</td><td><span class="tag">通过✓</span></td></tr>
+      </tbody>
+    </table>
+    <p class="legend">输入框内打字时快捷键自动让位，不会误触。所有快捷键调用的是工具原生操作，与点按钮完全等价、均可撤销。</p>
+  </div>
+
+  <div class="sec">
+    <h2><span class="dot"></span>为什么功能不会丢？</h2>
+    <p class="desc">宴会工具早已按工作台铁律<strong>原生融入</strong>：工作台「工具」入口点击后，在工作台内部以同源 iframe 直接运行工具本体，不跳外链、不开新标签。内嵌态加载的就是独立的同一个文件（<code>modules/seating/index.html?v=25</code>），所以功能天然一致；工作台只额外提供主题换肤、全屏专注、返回键、路由记忆这层外壳，且都不改工具本体逻辑。</p>
+  </div>
+
+  <div class="foot">统侨科工作台 · 宴会工具融合验证 · 本地测试报告（未部署）</div>
+</div>
+</body>
+</html>
