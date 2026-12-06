@@ -592,7 +592,9 @@ input:focus,textarea:focus{outline:none;border-color:var(--brand)}
 
 /* ===== 首页 Bento 网格 ===== */
 .home-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--gap);margin-bottom:var(--sec-gap);align-items:stretch}
+.span12{grid-column:span 12}
 .span8{grid-column:span 8}
+.span6{grid-column:span 6}
 .span4{grid-column:span 4}
 .span7{grid-column:span 7}
 .span5{grid-column:span 5}
@@ -738,7 +740,7 @@ input:focus,textarea:focus{outline:none;border-color:var(--brand)}
 /* ===== 响应式 ===== */
 @media(max-width:1100px){
   .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .span8,.span4,.span7,.span5{grid-column:span 12}
+  .span8,.span6,.span4,.span7,.span5{grid-column:span 12}
   .todo-big .todo-grid{column-count:2}
   .topbar{gap:12px;padding:10px 16px}
   .brand .sub{display:none}
@@ -1019,3 +1021,112 @@ body.tool-mode .wrap{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
   .tool-frame{min-height:0!important}
   .tool-back{min-height:38px}
 }
+
+/* ============================================================
+   v24 · App 化外壳 + 导航栏重做 + 卡片布局编辑器
+   ============================================================ */
+/* App 栏与底部标签栏：桌面默认隐藏 */
+.appbar,.tabbar{display:none}
+
+/* ---------- 首页卡片：可被自定义顺序/尺寸 ---------- */
+.home-grid>.bento-card[data-card]{min-width:0}
+/* 便签卡被拉宽时，textarea 自适应高度更好用 */
+.note-big textarea{min-height:120px}
+/* 结算卡在 grid 里不再需要老的外边距 */
+.home-grid .otsettle-card{margin-bottom:0}
+
+/* ---------- 布局编辑器（自定义抽屉「布局」tab） ---------- */
+.card-edit-list{display:flex;flex-direction:column;gap:10px}
+.card-edit{border:var(--border-w) solid var(--line);border-radius:var(--radius-s);padding:11px 13px;background:var(--card-2,#fdf3f7)}
+.ce-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
+.ce-top b{font-size:13.5px;color:var(--txt)}
+.ce-hide{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer}
+.ce-hide input{accent-color:var(--brand);width:15px;height:15px}
+.ce-ctrl{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ce-ord{display:inline-flex;gap:5px}
+.ce-ord button{width:30px;height:30px;border:var(--border-w) solid var(--line);background:var(--card);color:var(--txt);border-radius:8px;font-size:14px;cursor:pointer}
+.ce-ord button:disabled{opacity:.35;cursor:default}
+.ce-ord button:not(:disabled):hover{border-color:var(--brand);color:var(--brand)}
+.ce-size{display:inline-flex;gap:4px;margin-left:auto}
+.ce-size button{border:var(--border-w) solid var(--line);background:var(--card);color:var(--muted);border-radius:8px;padding:5px 10px;font-size:12px;cursor:pointer}
+.ce-size button.on{background:var(--brand);color:#fff;border-color:transparent;font-weight:700}
+@media(max-width:420px){.ce-ctrl{gap:8px}.ce-size button{padding:5px 8px}}
+
+/* ---------- PC 顶栏导航：加大、工具入口更醒目 ---------- */
+@media(min-width:861px){
+  .nav-item{font-size:14px;padding:9px 15px;gap:7px}
+  .nav-item svg{width:18px;height:18px}
+  .nav-item[data-view="tools"]{border:1.5px solid var(--brand);color:var(--brand)}
+  .nav-item[data-view="tools"].active{border-color:transparent}
+}
+
+/* ---------- 移动端：切成真正的 App 外壳 ---------- */
+@media(max-width:860px){
+  /* 顶部：隐藏旧横向导航，改用 App 标题栏 */
+  .topbar{display:none!important}
+  .appbar{
+    display:flex;align-items:center;justify-content:space-between;
+    position:sticky;top:0;z-index:30;
+    height:calc(52px + env(safe-area-inset-top));
+    padding:env(safe-area-inset-top) 16px 0;
+    background:var(--card);border-bottom:1px solid var(--line);
+  }
+  .appbar-title{font-size:18px;font-weight:800;color:var(--txt);letter-spacing:.01em;font-family:var(--font-h)}
+  .appbar-actions{display:flex;gap:8px}
+  .ab-btn{
+    width:38px;height:38px;display:flex;align-items:center;justify-content:center;
+    border:var(--border-w) solid var(--line);background:var(--card);color:var(--txt);
+    border-radius:50%;cursor:pointer;
+  }
+  .ab-btn svg{width:19px;height:19px}
+  .ab-btn:active{background:var(--bg-soft);color:var(--brand)}
+
+  /* 主体：给底部标签栏留出安全区 */
+  .wrap{padding:calc(14px + env(safe-area-inset-top)) 14px calc(74px + env(safe-area-inset-bottom))}
+  .foot-note{padding-bottom:6px}
+
+  /* 底部标签栏：5 个大触摸目标 */
+  .tabbar{
+    display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;
+    height:calc(58px + env(safe-area-inset-bottom));
+    padding:0 6px env(safe-area-inset-bottom);
+    background:var(--card);border-top:1px solid var(--line);
+    box-shadow:0 -2px 14px rgba(0,0,0,.05);
+  }
+  .tab{
+    flex:1 1 0;min-width:0;border:0;background:transparent;color:var(--muted);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+    font-size:10.5px;font-weight:600;cursor:pointer;padding:4px 0;border-radius:12px;
+  }
+  .tab-ico{width:24px;height:24px;display:flex;align-items:center;justify-content:center}
+  .tab-ico svg{width:23px;height:23px}
+  .tab-tx{white-space:nowrap;line-height:1}
+  .tab.active{color:var(--brand)}
+  .tab.active .tab-ico svg{stroke-width:2.2}
+  .tab:active{background:var(--bg-soft)}
+
+  /* 工具模式：App 栏与底部标签栏都隐藏，交给工具自己的全屏外壳 */
+  body.tool-mode .appbar{display:none!important}
+  body.tool-mode .tabbar{display:none!important}
+  body.tool-mode .wrap{padding:calc(10px + env(safe-area-inset-top)) 10px calc(18px + env(safe-area-inset-bottom))}
+}
+
+/* 手机窄屏微调 */
+@media(max-width:420px){
+  .appbar-title{font-size:17px}
+  .tab-tx{font-size:10px}
+}
+
+/* 「更多」面板：从底部弹起的功能入口表 */
+.more-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.more-grid .more-item{
+  display:flex;align-items:center;gap:11px;padding:14px 13px;
+  border:var(--border-w) solid var(--line);border-radius:var(--radius-s);
+  background:var(--card);color:var(--txt);font-size:14px;font-weight:600;cursor:pointer;text-align:left;
+}
+.more-grid .more-item .mi-ico{
+  width:38px;height:38px;flex:0 0 auto;border-radius:11px;display:flex;align-items:center;justify-content:center;
+  background:var(--bg-soft);color:var(--brand);
+}
+.more-grid .more-item .mi-ico svg{width:20px;height:20px}
+.more-grid .more-item:active{background:var(--bg-soft)}
