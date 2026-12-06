@@ -668,6 +668,7 @@ input:focus,textarea:focus{outline:none;border-color:var(--brand)}
   position:relative;height:58px;border:var(--border-w) solid var(--line-2);border-radius:var(--radius-xs);
   display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
   padding-top:7px;gap:3px;cursor:pointer;transition:border-color .15s,background .15s;
+  -webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;
 }
 .cal-cell.empty{border-color:transparent;cursor:default;background:transparent}
 .cal-cell:not(.empty):hover{border-color:var(--brand)}
@@ -692,14 +693,27 @@ input:focus,textarea:focus{outline:none;border-color:var(--brand)}
 /* 今天 */
 .cal-cell.today{border-color:var(--brand);border-width:2px;box-shadow:inset 0 0 0 1px var(--brand)}
 .cal-cell.today .cal-d{color:var(--brand);font-weight:700}
-/* 点选中的日期：外环+发光+微放大，保留周末/节假日/加班的分类底色与徽标 */
+/* 点选中的日期：不用 transform/outline（华为、苹果 WebView 点击提升合成层后回收会丢高亮，只剩闪一下）
+   改用三层都画在元素自身的保险：加粗品牌边框 + 双层 box-shadow 光环 + 右上实心对勾角标
+   不覆盖 background，周末/节假日/加班的分类底色与徽标全部保留 */
 .cal-cell.selected{
-  outline:2px solid var(--brand);outline-offset:1px;
-  box-shadow:0 4px 13px -2px var(--brand);
-  transform:scale(1.07);z-index:3;
+  border:2px solid var(--brand);
+  box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--brand),0 4px 12px -3px var(--brand);
+  z-index:3;
 }
-.cal-cell.selected .cal-d{font-weight:800}
-.cal-cell.selected.today{outline-width:3px}
+.cal-cell.selected .cal-d{font-weight:800;color:var(--brand)}
+/* 右上实心对勾角标（CSS 绘制，不用 emoji；圆底 ::after + 白勾 ::before） */
+.cal-cell.selected::after{
+  content:'';position:absolute;top:-6px;right:-6px;width:18px;height:18px;
+  background:var(--brand);border:2px solid var(--card);border-radius:50%;z-index:4;
+  box-shadow:0 2px 5px -1px var(--brand);
+}
+.cal-cell.selected::before{
+  content:'';position:absolute;top:0;right:2px;width:5px;height:9px;
+  border-right:2px solid #fff;border-bottom:2px solid #fff;
+  transform:rotate(45deg);z-index:5;
+}
+.cal-cell.selected.today{box-shadow:0 0 0 2px var(--card),0 0 0 5px var(--brand),0 4px 12px -3px var(--brand)}
 .cal-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:11px;align-items:center}
 .bento-foot .cal-legend{flex:1 1 auto;margin-top:0}
 .cal-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
