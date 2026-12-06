@@ -732,11 +732,87 @@ input:focus,textarea:focus{outline:none;border-color:var(--brand)}
 .cal-detail{background:var(--card);border:var(--border-w) solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
 .cal-detail .recent-row{padding-left:18px;padding-right:18px}
 
-/* 首页迷你日历 */
-.cal-grid.mini .cal-cell{height:44px;padding-top:0;gap:3px;justify-content:center;border-radius:var(--radius-xs)}
+/* 首页迷你日历：红点＝加班；分类色点＝工作/会议/任务/个人 */
+.cal-grid.mini .cal-cell{height:58px;padding-top:3px;gap:2px;justify-content:flex-start;border-radius:var(--radius-xs)}
 .cal-grid.mini .cal-d{font-size:14px;line-height:1.1}
 .cal-grid.mini .cal-badge{font-size:9px;padding:0 3px}
-.cal-grid.mini .cal-otdot{width:5px;height:5px;border-radius:50%;background:var(--brand);display:block}
+.cal-grid.mini .cal-otdot{width:5px;height:5px;border-radius:50%;background:var(--brand);display:block;flex:0 0 5px}
+.cal-evdots{display:flex;align-items:center;gap:2px;max-width:100%;overflow:hidden;height:9px}
+.cal-evdots .evdot{width:6px;height:6px;flex:0 0 6px}
+.cal-evdots .evmore{font-size:9px;line-height:1}
+
+/* ===== 日程表：工具栏 / 格子内日程 ===== */
+.cal-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:var(--sec-gap)}
+.cal-search{display:flex;align-items:center;gap:5px;flex:1 1 220px;min-width:180px;border:var(--border-w) solid var(--line);border-radius:var(--btn-radius);background:var(--card);padding:4px 6px 4px 12px}
+.cal-search input{flex:1;min-width:0;border:0;background:transparent;color:var(--txt);font-size:13px;outline:none}
+.cal-search button{border:0;background:var(--bg-soft);color:var(--muted);border-radius:var(--btn-radius);width:26px;height:26px;line-height:1;font-size:17px}
+.cal-filters{display:flex;gap:5px;flex-wrap:wrap}
+.fchip{border:var(--border-w) solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;padding:6px 12px;font-size:12px;cursor:pointer;white-space:nowrap}
+.fchip.on{border-color:var(--brand);background:var(--bg-soft);color:var(--brand);font-weight:700}
+.cal-grid:not(.mini) .cal-cell{height:94px;justify-content:flex-start;padding-top:6px;gap:2px}
+.cal-evlist{display:flex;flex-direction:column;gap:2px;width:100%;min-width:0;margin-top:2px}
+.cal-ev{display:flex;align-items:center;gap:3px;width:100%;min-width:0;font-size:10px;line-height:1.35;color:var(--txt);background:var(--bg-soft);border-radius:3px;padding:1px 3px;cursor:pointer;overflow:hidden}
+.cal-ev b{font-size:9px;color:var(--muted);font-weight:600;flex:0 0 auto}
+.cal-ev em{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.cal-ev.done{opacity:.52;text-decoration:line-through}
+.evdot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:0 0 7px}
+.evdot.work{background:var(--blue)}
+.evdot.meeting{background:var(--purple)}
+.evdot.task{background:var(--amber)}
+.evdot.personal{background:var(--mint)}
+.evdot.done{opacity:.45}
+.evmore{font-style:normal;font-size:9px;color:var(--muted);line-height:1.25}
+.cal-legend i.lg-ev{background:linear-gradient(90deg,var(--blue) 0 25%,var(--purple) 25% 50%,var(--amber) 50% 75%,var(--mint) 75%);border-radius:50%}
+
+/* ===== 日程明细 / 本月清单 ===== */
+.cal-detail{padding:0;overflow:hidden}
+.cal-detail .panel-head{padding:16px 18px 12px}
+.ev-rows{border-top:var(--border-w) solid var(--line-2)}
+.ev-row{display:flex;align-items:flex-start;gap:10px;padding:11px 18px;border-bottom:var(--border-w) solid var(--line-2)}
+.ev-row.done{opacity:.62}
+.ev-check{flex:0 0 22px;width:22px;height:22px;margin-top:2px;border:1.5px solid var(--line);border-radius:50%;background:var(--card);color:#fff;font-size:13px;line-height:1;cursor:pointer}
+.ev-check.on{background:var(--brand);border-color:var(--brand)}
+.ev-main{flex:1;min-width:0}
+.ev-title{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:var(--txt);word-break:break-all}
+.ev-row.done .ev-title{text-decoration:line-through}
+.ev-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:11px;color:var(--muted)}
+.ev-kind{border-radius:3px;padding:1px 6px;font-size:10px;font-weight:600}
+.ev-kind.work{background:var(--blue-tint);color:var(--blue)}
+.ev-kind.meeting{background:var(--purple-tint);color:var(--purple)}
+.ev-kind.task{background:var(--amber-tint);color:var(--amber)}
+.ev-kind.personal{background:var(--mint-tint);color:var(--mint)}
+.ev-note{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-edit,.ev-remove{border:0;background:transparent;color:var(--brand);font-size:11.5px;cursor:pointer;white-space:nowrap;padding:3px}
+.ev-remove{color:var(--muted)}
+.ev-otline{margin:10px 18px 0;padding:8px 11px;border-radius:var(--radius-xs);background:var(--bg-soft);font-size:11.5px;color:var(--muted)}
+.ev-addbar{padding:12px 18px}
+.ev-addbar button{border:1px dashed var(--brand);background:transparent;color:var(--brand);border-radius:var(--btn-radius);padding:8px 14px;font-size:12px;cursor:pointer;width:100%}
+.cal-listcard{background:var(--card);border:var(--border-w) solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px 18px;margin-top:var(--sec-gap)}
+.cal-list-day{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;border-top:var(--border-w) solid var(--line-2);padding:10px 0;cursor:pointer}
+.cal-list-day>b{flex:0 0 84px;font-size:12.5px;color:var(--txt)}
+.cal-list-day>b i{font-style:normal;font-size:10px;color:var(--muted);font-weight:400;margin-left:4px}
+.cal-list-ev{display:inline-flex;align-items:center;gap:5px;background:var(--bg-soft);border-radius:999px;padding:4px 10px;font-size:11.5px;color:var(--txt);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ===== 日程新增/编辑弹窗 ===== */
+.ev-mask{position:fixed;inset:0;background:rgba(20,14,18,.42);display:none;align-items:center;justify-content:center;z-index:9000;padding:18px}
+.ev-mask.show{display:flex}
+.ev-dialog{width:min(100%,440px);max-height:90vh;overflow:auto;background:var(--card);border:var(--border-w) solid var(--line);border-radius:var(--radius);box-shadow:0 20px 50px -12px rgba(0,0,0,.3)}
+.ev-dlg-head{display:flex;align-items:center;justify-content:space-between;padding:15px 18px;border-bottom:var(--border-w) solid var(--line-2)}
+.ev-dlg-head h3{font-size:16px;color:var(--txt);margin:0}
+.ev-dlg-head button{border:0;background:transparent;color:var(--muted);font-size:22px;line-height:1;cursor:pointer}
+.ev-dlg-body{display:grid;grid-template-columns:1fr 1fr;gap:11px;padding:16px 18px}
+.ev-dlg-body label{display:flex;flex-direction:column;gap:5px;min-width:0}
+.ev-dlg-body label.wide{grid-column:1 / -1}
+.ev-dlg-body label>span{font-size:11.5px;color:var(--muted);font-weight:600}
+.ev-dlg-body label i{font-style:normal;font-weight:400}
+.ev-dlg-body input,.ev-dlg-body select,.ev-dlg-body textarea{border:var(--border-w) solid var(--line);border-radius:var(--radius-xs);background:var(--bg);color:var(--txt);padding:9px 10px;font-size:13px;outline:none;width:100%;font-family:inherit}
+.ev-dlg-body input:focus,.ev-dlg-body textarea:focus{border-color:var(--brand)}
+.ev-dlg-foot{display:flex;align-items:center;gap:8px;padding:12px 18px;border-top:var(--border-w) solid var(--line-2)}
+.ev-dlg-foot .spacer{flex:1}
+.ev-dlg-foot button{border-radius:var(--btn-radius);padding:8px 15px;font-size:12.5px;cursor:pointer}
+.ev-del{border:0;background:transparent;color:var(--muted)}
+.ev-ghost{border:var(--border-w) solid var(--line);background:var(--card);color:var(--txt)}
+.ev-save{border:0;background:var(--brand);color:#fff;font-weight:600}
 
 /* ===== 通讯录 ===== */
 .contact-box{background:var(--card);border:var(--border-w) solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px}
@@ -980,6 +1056,19 @@ body.tool-mode .wrap{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
   .home-grid>.bento-card{margin-bottom:var(--gap)}
   .bento-card{padding:16px}
   .cal-cell{height:38px}
+  .cal-grid:not(.mini) .cal-cell{height:82px}
+  .cal-grid.mini .cal-cell{height:54px}
+  .cal-ev{font-size:9px;padding:1px 2px}
+  .cal-ev b{display:none}
+  .cal-toolbar{gap:8px}
+  .cal-search{flex:1 1 100%}
+  .cal-filters{flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .cal-detail .panel-head,.ev-row{padding-left:12px;padding-right:12px}
+  .cal-listcard{padding:13px}
+  .cal-list-day>b{flex-basis:72px}
+  .ev-mask{padding:0;align-items:flex-end}
+  .ev-dialog{width:100%;max-height:88vh;border-radius:var(--radius) var(--radius) 0 0;padding-bottom:env(safe-area-inset-bottom)}
+  .ev-dlg-body input,.ev-dlg-body select,.ev-dlg-body textarea{font-size:16px;min-height:44px}
   .cal-grid{gap:3px}
   .cal-week span{font-size:11px}
   .cal-badge{font-size:8px;padding:0 2px}
