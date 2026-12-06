@@ -381,7 +381,7 @@
   function loadScript(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=31';
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=32';
       s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
       document.head.appendChild(s);
     });
@@ -638,6 +638,7 @@
       else if (info && info.kind === 'workday') cls += ' makeup';
       else if (dow === 0 || dow === 6) cls += ' weekend';
       if (ds === todayStr) cls += ' today';
+      if (ds === selDate) cls += ' selected';
       var ot = byDate[ds];
       var hasOt = ot && ot.hours > 0;
       if (hasOt) cls += ' hasot';
@@ -901,6 +902,10 @@
       $$('#homeCalBody .cal-cell[data-date]').forEach(function (cell) {
         cell.onclick = function () {
           var ds = cell.getAttribute('data-date');
+          // 选中高亮：先清同组旧选中，再选当前格（局部操作，不整页重绘，便签输入不中断）
+          $$('#homeCalBody .cal-cell.selected').forEach(function (x) { x.classList.remove('selected'); });
+          cell.classList.add('selected');
+          selDate = ds;
           var info = dayInfo(ds);
           var ot2 = groupByDate()[ds];
           var dow = new Date(mkDate(ds)).getDay();
@@ -1025,6 +1030,7 @@
   // ---------- 工作日历 ----------
   var calYear, calMonth; // 日历整页当前显示的年月
   var hYear = null, hMonth = null; // 首页日历卡片当前显示的年月
+  var selDate = null;   // 日历点选的日期（首页与完整页共用，翻月重绘后保持高亮）
   function readAllOvertime() {
     var list = [];
     try { list = JSON.parse(localStorage.getItem(OT_KEY) || '[]'); } catch (e) { list = []; }
@@ -1071,6 +1077,10 @@
     $$('.cal-cell[data-date]', c).forEach(function (cell) {
       cell.onclick = function () {
         var ds = cell.getAttribute('data-date');
+        // 选中高亮
+        $$('.cal-cell.selected', c).forEach(function (x) { x.classList.remove('selected'); });
+        cell.classList.add('selected');
+        selDate = ds;
         var info = byDate[ds];
         var di = dayInfo(ds);
         var box = $('#calDetail');
