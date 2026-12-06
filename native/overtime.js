@@ -127,7 +127,8 @@
         '<div class="ot-head"><h3 id="otFormTitle">录入加班记录</h3><span class="ot-sub">起止时间自动换算时长</span></div>' +
         '<div class="ot-fields">' +
           '<label class="ot-field"><span>加班日期 *</span><input id="fDate" type="date"></label>' +
-          '<label class="ot-field"><span>加班类型 *</span><select id="fType"><option value="weekday">工作日（15元/h，封顶80）</option><option value="weekend">双休日（20元/h，封顶160）</option><option value="holiday">法定节假日（30元/h，封顶240）</option></select></label>' +
+          '<div class="ot-autodetect" id="autoTip"></div>' +
+          '<label class="ot-field"><span>加班类型 * <label class="ot-auto-switch"><input type="checkbox" id="fAuto" checked><i></i>自动识别</label></span><select id="fType"><option value="weekday">工作日（15元/h，封顶80）</option><option value="weekend">双休日（20元/h，封顶160）</option><option value="holiday">法定节假日（30元/h，封顶240）</option></select></label>' +
           '<label class="ot-field"><span>起始时间 *</span><input id="fStart" type="time" step="60"></label>' +
           '<label class="ot-field"><span>终止时间 *</span><input id="fEnd" type="time" step="60"></label>' +
           '<label class="ot-field wide"><span>加班事由</span><input id="fReason" placeholder="如：跟进侨联换届相关工作"></label>' +
@@ -163,6 +164,33 @@
 
     bind();
     refresh();
+  }
+
+  // 根据日期自动识别加班类型（复用工作台官方节假日表），并套用补贴规则
+  var autoForced = false;   // 用户手动改过类型后，本次录入不再自动覆盖
+  function autoDetect(force) {
+    var d = $('fDate'), sel = $('fType'), tip = $('autoTip');
+    if (!d || !sel || !tip) return null;
+    var date = d.value;
+    var sw = $('fAuto');
+    if (!date) { tip.textContent = ''; tip.className = 'ot-autodetect'; return null; }
+    if (sw && !sw.checked) { tip.textContent = '自动识别已关闭，请手动选择类型'; tip.className = 'ot-autodetect off'; return null; }
+    var fn = window.TQAutoDayType;
+    if (typeof fn !== 'function') { tip.textContent = '识别服务未就绪，请手动选择类型'; tip.className = 'ot-autodetect off'; return null; }
+    var r = fn(date);
+    if (!r) { tip.textContent = ''; return null; }
+    var manual = !!autoForced && !force;
+    if (!autoForced || force) {
+      sel.value = r.type;
+      autoForced = false;
+    }
+    var sub = subOf(sel.value, calcHours(($('fStart') || {}).value, ($('fEnd') || {}).value));
+    tip.className = 'ot-autodetect ok ' + sel.value;
+    tip.innerHTML = '<span class="ot-auto-label">' + (manual ? '手动选择 · ' + (TYPE_LABEL[sel.value] || '') : '自动识别 · ' + esc(r.label)) + '</span>' +
+      '<span class="ot-auto-reason">' + (manual ? '按日期建议：' + esc(r.label) + '（' + esc(r.reason) + '）' : esc(r.reason)) + '</span>' +
+      (r.warn ? '<span class="ot-auto-warn">' + esc(r.warn) + '</span>' : '') +
+      '<span class="ot-auto-sub">按此类型预计补贴 <b>¥' + fmt(sub) + '</b></span>';
+    return r;
   }
 
   function updatePreview() {
@@ -220,17 +248,25 @@
   function startEdit(id) {
     var e = entries.filter(function (x) { return x.id === id; })[0]; if (!e) return;
     editingId = id;
+    autoForced = true;   // 编辑已有记录：保留原类型，不自动篡改
     $('fDate').value = e.date; $('fType').value = e.type;
     $('fStart').value = e.start || ''; $('fEnd').value = e.end || ''; $('fReason').value = e.reason || '';
     $('btnAdd').textContent = '保存修改'; $('otFormTitle').textContent = '编辑加班记录';
     updatePreview();
+    // 显示识别建议，但不覆盖原类型
+    var tip = $('autoTip'); if (tip && tip.classList.contains('ok')) {
+      var lb = tip.querySelector('.ot-auto-label');
+      if (lb) lb.textContent = '原记录类型 · ' + (TYPE_LABEL[e.type] || '');
+    }
     el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function clearForm() {
-    editingId = null; $('fDate').value = ''; $('fType').value = 'weekday';
+    editingId = null; autoForced = false; $('fDate').value = ''; $('fType').value = 'weekday';
     $('fStart').value = ''; $('fEnd').value = ''; $('fReason').value = '';
     $('btnAdd').textContent = '添加记录'; $('otFormTitle').textContent = '录入加班记录';
-    $('formTip').textContent = ''; updatePreview();
+    $('formTip').textContent = '';
+    var tip = $('autoTip'); if (tip) { tip.textContent = ''; tip.className = 'ot-autodetect'; }
+    updatePreview();
   }
   function addOrUpdate() {
     var date = $('fDate').value, type = $('fType').value, start = $('fStart').value, end = $('fEnd').value;
@@ -360,8 +396,24 @@
   }
 
   function bind() {
-    $('fStart').addEventListener('change', updatePreview);
-    $('fEnd').addEventListener('change', updatePreview);
+    // 改时间/日期：只按当前类型刷新预计补贴；若用户已手动锁定类型则不覆盖
+    $('fStart').addEventListener('change', function () { updatePreview(); autoDetect(false); });
+    $('fEnd').addEventListener('change', function () { updatePreview(); autoDetect(false); });
+    $('fDate').addEventListener('change', function () { autoDetect(false); });
+    // 开关切换是用户主动操作：解除锁定并强制刷新
+    $('fAuto').addEventListener('change', function () { autoForced = false; autoDetect(true); });
+    // 用户手动改类型：本次录入不再自动覆盖，但仍显示识别建议
+    $('fType').addEventListener('change', function () {
+      var tip = $('autoTip');
+      if (tip && tip.classList.contains('ok')) {
+        autoForced = true;
+        var sub = subOf(this.value, calcHours(($('fStart') || {}).value, ($('fEnd') || {}).value));
+        var b = tip.querySelector('.ot-auto-sub b');
+        if (b) b.textContent = '¥' + fmt(sub);
+        var lb = tip.querySelector('.ot-auto-label');
+        if (lb) lb.textContent = '手动选择 · ' + (TYPE_LABEL[this.value] || '');
+      }
+    });
     $('btnAdd').onclick = addOrUpdate;
     $('btnClearForm').onclick = clearForm;
     $('fMonth').onchange = function () { settings.month = this.value; saveSettings(); refresh(); };
