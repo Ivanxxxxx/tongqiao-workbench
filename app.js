@@ -394,7 +394,7 @@
   function loadScript(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=36';
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=37';
       s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
       document.head.appendChild(s);
     });
@@ -648,6 +648,277 @@
     return { type: type, label: label, reason: reason, warn: warn, known: known };
   }
   window.TQAutoDayType = autoDayType;
+
+  // ---------- 通用日期选择器 TQDatePicker ----------
+  // 交互约定（全站统一）：单击输入框弹出日历（标出周末/法定节假日/调休上班）；双击进入手动输入。
+  // 说明：原生 <input type="date"> 的面板不显示中国法定节假日，也无法统一交互，故统一改为自绘。
+  var DP_WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+  var _dp = null;
+
+  function dpInit() {
+    if (_dp) return _dp;
+    var mask = document.createElement('div');
+    mask.className = 'dp-mask';
+    var panel = document.createElement('div');
+    panel.className = 'dp-panel';
+    panel.setAttribute('role', 'dialog');
+    panel.innerHTML =
+      '<div class="dp-head">' +
+        '<button type="button" class="dp-nav" data-mv="-1" title="上个月">‹</button>' +
+        '<div class="dp-title"></div>' +
+        '<button type="button" class="dp-nav" data-mv="1" title="下个月">›</button>' +
+      '</div>' +
+      '<div class="dp-week">' + DP_WEEK.map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>' +
+      '<div class="dp-grid"></div>' +
+      '<div class="dp-foot"><div class="dp-legend">' +
+        '<span><i class="dp-lg wk"></i>周末</span>' +
+        '<span><i class="dp-lg hd"></i>法定节假日</span>' +
+        '<span><i class="dp-lg mk"></i>调休上班</span>' +
+      '</div><div class="dp-btns">' +
+        '<button type="button" class="dp-btn" data-act="manual">手输日期</button>' +
+        '<button type="button" class="dp-btn primary" data-act="today">今天</button>' +
+      '</div></div>';
+    document.body.appendChild(mask);
+    document.body.appendChild(panel);
+    _dp = {
+      mask: mask, panel: panel,
+      title: panel.querySelector('.dp-title'),
+      grid: panel.querySelector('.dp-grid'),
+      y: new Date().getFullYear(), m: new Date().getMonth(),
+      sel: '', input: null, open: false
+    };
+    mask.addEventListener('click', dpClose);
+    panel.addEventListener('click', function (e) {
+      var t = e.target.closest ? e.target.closest('[data-d],[data-mv],[data-act]') : null;
+      if (!t) return;
+      var d = t.getAttribute('data-d');
+      if (d) { dpPick(d); return; }
+      var mv = t.getAttribute('data-mv');
+      if (mv) { dpShift(+mv); return; }
+      var act = t.getAttribute('data-act');
+      if (act === 'today') dpPick(dstr(new Date()));
+      else if (act === 'manual') dpManual(_dp.input);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (!_dp || !_dp.open) return;
+      if (e.key === 'Escape') { e.preventDefault(); dpClose(); return; }
+      if (!_dp.sel) return;
+      var delta = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' ? -7 : e.key === 'ArrowDown' ? 7 : 0;
+      if (delta) {
+        e.preventDefault();
+        var nd = mkDate(_dp.sel); nd.setDate(nd.getDate() + delta);
+        _dp.sel = dstr(nd); _dp.y = nd.getFullYear(); _dp.m = nd.getMonth(); dpRender();
+      } else if (e.key === 'Enter') { e.preventDefault(); dpPick(_dp.sel); }
+    });
+    window.addEventListener('resize', dpPosition);
+    window.addEventListener('scroll', function () { if (_dp && _dp.open) dpPosition(); }, true);
+    // 点面板外任意处关闭（桌面没有遮罩，靠这条；手机同样适用）
+    document.addEventListener('mousedown', function (e) {
+      if (!_dp || !_dp.open) return;
+      if (_dp.panel.contains(e.target)) return;
+      if (_dp.input && _dp.input.contains(e.target)) return;
+      dpClose();
+    });
+    return _dp;
+  }
+
+  function dpCellHTML(ds, num, other) {
+    var info = dayInfo(ds);
+    var dow = mkDate(ds).getDay();
+    var cls = 'dp-cell';
+    if (other) cls += ' other';
+    if (info && info.kind === 'holiday') cls += ' holiday';
+    else if (info && info.kind === 'workday') cls += ' makeup';
+    else if (dow === 0 || dow === 6) cls += ' weekend';
+    if (ds === dstr(new Date())) cls += ' today';
+    if (ds === _dp.sel) cls += ' sel';
+    var tag = '';
+    if (info && info.kind === 'holiday') tag = '<i class="dp-tag rest">休</i>';
+    else if (info && info.kind === 'workday') tag = '<i class="dp-tag work">班</i>';
+    var tip = ds + ' · ' + (info ? info.name : (dow === 0 ? '周日' : dow === 6 ? '周六' : '工作日'));
+    return '<div class="' + cls + '" data-d="' + ds + '" title="' + esc(tip) + '">' +
+      '<span class="dp-d">' + num + '</span>' + tag + '</div>';
+  }
+
+  function dpRender() {
+    if (!_dp) return;
+    _dp.title.textContent = _dp.y + ' 年 ' + (_dp.m + 1) + ' 月';
+    var first = new Date(_dp.y, _dp.m, 1).getDay();
+    var days = new Date(_dp.y, _dp.m + 1, 0).getDate();
+    var prevDays = new Date(_dp.y, _dp.m, 0).getDate();
+    var cells = [];
+    for (var i = first - 1; i >= 0; i--) {
+      var pd = prevDays - i;
+      cells.push(dpCellHTML(dstr(new Date(_dp.y, _dp.m - 1, pd)), pd, true));
+    }
+    for (var d = 1; d <= days; d++) {
+      cells.push(dpCellHTML(dstr(new Date(_dp.y, _dp.m, d)), d, false));
+    }
+    var next = 1;
+    while (cells.length % 7 !== 0) { cells.push(dpCellHTML(dstr(new Date(_dp.y, _dp.m + 1, next)), next, true)); next++; }
+    _dp.grid.innerHTML = cells.join('');
+    // 当月节假日提示，让使用者一眼知道哪几天放假
+    var hs = monthHolidays(_dp.y, _dp.m);
+    if (hs.length && !_dp.panel.querySelector('.dp-holist')) {
+      var tipBox = document.createElement('div');
+      tipBox.className = 'dp-holist';
+      _dp.panel.insertBefore(tipBox, _dp.grid.nextSibling);
+    }
+    var hb = _dp.panel.querySelector('.dp-holist');
+    if (hb) {
+      if (hs.length) {
+        hb.style.display = '';
+        hb.innerHTML = hs.map(function (h) { return '<span>' + esc(h.name || '放假') + ' ' + esc(h.start) + (h.start === h.end ? '' : ' ~ ' + esc(h.end)) + '</span>'; }).join('');
+      } else { hb.style.display = 'none'; hb.innerHTML = ''; }
+    }
+  }
+
+  function dpShift(n) {
+    if (!_dp) return;
+    _dp.m += n;
+    if (_dp.m < 0) { _dp.m = 11; _dp.y--; }
+    if (_dp.m > 11) { _dp.m = 0; _dp.y++; }
+    dpRender();
+  }
+
+  function dpPosition() {
+    if (!_dp || !_dp.open) return;
+    var sheet = window.innerWidth <= 720;
+    _dp.panel.classList.toggle('sheet', sheet);
+    _dp.mask.classList.toggle('sheet', sheet);
+    if (sheet) { _dp.panel.style.left = ''; _dp.panel.style.top = ''; return; }
+    var r = _dp.input.getBoundingClientRect();
+    var pw = _dp.panel.offsetWidth || 318, ph = _dp.panel.offsetHeight || 400;
+    var left = Math.min(Math.max(8, r.left), window.innerWidth - pw - 8);
+    var top = r.bottom + 8;
+    if (top + ph > window.innerHeight - 8 && r.top - ph - 8 > 8) top = r.top - ph - 8;
+    _dp.panel.style.left = Math.round(left) + 'px';
+    _dp.panel.style.top = Math.round(top) + 'px';
+  }
+
+  function fireChange(input) {
+    var ev;
+    try { ev = new Event('input', { bubbles: true }); input.dispatchEvent(ev); } catch (e) {}
+    try { ev = new Event('change', { bubbles: true }); input.dispatchEvent(ev); } catch (e) {}
+  }
+
+  // 手动输入的容错：2026-12-07 / 2026/12/7 / 20261207 都认
+  function normDate(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return '';
+    var m = s.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$/);
+    if (!m) {
+      m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+    }
+    if (!m) return null;
+    var y = +m[1], mo = +m[2], d = +m[3];
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    var probe = new Date(y, mo - 1, d);
+    if (probe.getFullYear() !== y || probe.getMonth() !== mo - 1 || probe.getDate() !== d) return null;
+    return y + '-' + pad2(mo) + '-' + pad2(d);
+  }
+
+  function dpPick(ds) {
+    var input = _dp && _dp.input;
+    dpClose();
+    if (!input || !ds) return;
+    dpApply(input, ds);
+  }
+
+  function dpApply(input, ds) {
+    input.value = ds;
+    input.setAttribute('data-dp-last', ds);
+    input.setAttribute('readonly', 'readonly');
+    input.classList.remove('editing');
+    fireChange(input);
+  }
+
+  function dpClose() {
+    if (!_dp) return;
+    _dp.open = false;
+    _dp.panel.classList.remove('show');
+    _dp.mask.classList.remove('show');
+    document.body.classList.remove('dp-lock');
+  }
+
+  function dpOpen(input) {
+    dpInit();
+    if (_dp.open && _dp.input === input) { dpClose(); return; }
+    _dp.input = input;
+    var v = normDate(input.value);
+    var base = v ? mkDate(v) : new Date();
+    _dp.y = base.getFullYear(); _dp.m = base.getMonth();
+    _dp.sel = v || '';
+    _dp.open = true;
+    dpRender();
+    _dp.panel.classList.add('show');
+    _dp.mask.classList.add('show');
+    if (window.innerWidth <= 720) document.body.classList.add('dp-lock');
+    dpPosition();
+  }
+
+  // 双击（或面板「手输日期」）进入编辑态
+  function dpManual(input) {
+    dpClose();
+    if (!input) return;
+    input.removeAttribute('readonly');
+    input.classList.add('editing');
+    try { input.focus(); input.select(); } catch (e) {}
+  }
+
+  function attachDatePicker(input, opts) {
+    if (!input || input.__dpOn) return input;
+    input.__dpOn = true;
+    // 原生 date 换成文本：显示口径统一为 YYYY-MM-DD，且能被自绘日历接管
+    input.type = 'text';
+    input.setAttribute('autocomplete', 'off');
+    input.setAttribute('readonly', 'readonly');
+    input.classList.add('dp-input');
+    if (opts && opts.placeholder) input.placeholder = opts.placeholder;
+    var good = normDate(input.value) || '';
+    if (good) input.setAttribute('data-dp-last', good);
+    var timer = null;
+    input.addEventListener('click', function () {
+      if (!input.hasAttribute('readonly')) return;   // 编辑态点自身不弹面板
+      clearTimeout(timer);
+      timer = setTimeout(function () { dpOpen(input); }, 170);
+    });
+    input.addEventListener('dblclick', function (e) {
+      clearTimeout(timer);
+      e.preventDefault();
+      dpManual(input);
+    });
+    input.addEventListener('keydown', function (e) {
+      if (_dp && _dp.open) return;   // 面板打开时按键交给面板（方向键移动、回车确认、Esc 关闭）
+      if (input.hasAttribute('readonly') && (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown')) {
+        e.preventDefault(); dpOpen(input);
+      } else if (e.key === 'Enter' && !input.hasAttribute('readonly')) {
+        e.preventDefault(); input.blur();
+      } else if (e.key === 'F2' && input.hasAttribute('readonly')) {
+        e.preventDefault(); dpManual(input);
+      }
+    });
+    input.addEventListener('blur', function () {
+      if (input.hasAttribute('readonly')) return;
+      var v = normDate(input.value);
+      if (v === null) v = input.getAttribute('data-dp-last') || '';
+      input.value = v;
+      input.setAttribute('readonly', 'readonly');
+      input.classList.remove('editing');
+      if (v) input.setAttribute('data-dp-last', v);
+      fireChange(input);
+    });
+    return input;
+  }
+
+  window.TQDatePicker = {
+    attach: attachDatePicker,
+    open: function (input) { if (input) dpOpen(input); },
+    close: dpClose,
+    manual: dpManual,
+    normalize: normDate,
+    isAttached: function (input) { return !!(input && input.__dpOn); }
+  };
   // 某月内的法定节假日区间（用于日历下方文字提示）
   function monthHolidays(year, month) {
     var t = HOLIDAY_TABLE[year];
@@ -1318,6 +1589,8 @@
       calYear = now.getFullYear(); calMonth = now.getMonth(); selDate = dstr(now); renderCalendar();
     };
     $('#calAdd').onclick = function () { openDialog(null); };
+    // 日期框统一用自绘日历（单击选日期，双击手输）
+    if (window.TQDatePicker) window.TQDatePicker.attach($('#evDate'), { placeholder: '单击选日期，双击手输' });
     $('#calSearch').oninput = function () { calQuery = this.value.trim().toLowerCase(); repaintFiltered(); };
     $('#calSearchClear').onclick = function () { $('#calSearch').value = ''; calQuery = ''; repaintFiltered(); };
     $$('#calFilters .fchip', c).forEach(function (b) {
