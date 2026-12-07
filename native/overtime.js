@@ -432,6 +432,10 @@
     $('fStart').addEventListener('change', function () { updatePreview(); autoDetect(false); });
     $('fEnd').addEventListener('change', function () { updatePreview(); autoDetect(false); });
     $('fDate').addEventListener('change', function () { autoDetect(false); });
+    // 日期框统一用工作台自绘日历：单击弹出（标周末/法定节假日/调休上班），双击手输
+    if (window.TQDatePicker) {
+      window.TQDatePicker.attach($('fDate'), { placeholder: '单击选日期，双击手输' });
+    }
     // 开关切换是用户主动操作：解除锁定、切换类型下拉显隐并强制刷新
     $('fAuto').addEventListener('change', function () { autoForced = false; syncTypeVisibility(); autoDetect(true); });
     // 用户手动改类型：本次录入不再自动覆盖，但仍显示识别建议
