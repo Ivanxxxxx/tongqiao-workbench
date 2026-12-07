@@ -1268,3 +1268,88 @@ body.tool-mode .wrap{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 }
 .more-grid .more-item .mi-ico svg{width:20px;height:20px}
 .more-grid .more-item:active{background:var(--bg-soft)}
+
+/* ================= 通用日期选择器 TQDatePicker =================
+ * 全站日期框统一口径：单击弹出日历（周末 / 法定节假日 / 调休上班一目了然），双击进入手输。
+ * 原生 input[type=date] 的面板不显示中国法定节假日，故一律换成自绘面板。
+ */
+input.dp-input{
+  background-image:url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='3'/%3E%3Cpath d='M8 3v4M16 3v4M3 10h18'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 9px center;background-size:15px 15px;
+  padding-right:30px!important;cursor:pointer;
+}
+input.dp-input.editing{cursor:text;background-image:none!important;padding-right:10px!important}
+
+.dp-mask{position:fixed;inset:0;background:rgba(40,24,34,.28);opacity:0;visibility:hidden;transition:opacity .16s;z-index:1300}
+.dp-mask.show{opacity:1;visibility:visible}
+
+/* 桌面：无全屏遮罩，弹层贴在输入框旁，点外部即收 */
+@media(min-width:721px){.dp-mask{display:none}}
+.dp-panel{position:fixed;z-index:1301;width:318px;padding:12px 12px 10px;box-sizing:border-box;
+  background:var(--card);border:var(--border-w) solid var(--line);border-radius:var(--radius-s);
+  box-shadow:var(--shadow-lg);display:none}
+.dp-panel.show{display:block}
+
+.dp-head{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.dp-nav{width:30px;height:30px;flex:0 0 30px;border:0;border-radius:50%;background:var(--bg-soft);
+  color:var(--txt);font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.dp-nav:hover{background:var(--pink-tint);color:var(--brand)}
+.dp-title{flex:1;text-align:center;font-weight:700;font-size:14px;color:var(--txt);font-family:var(--font-h)}
+
+.dp-week{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-bottom:4px}
+.dp-week span{text-align:center;font-size:11px;color:var(--muted)}
+
+.dp-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.dp-cell{position:relative;height:38px;display:flex;align-items:center;justify-content:center;
+  border:2px solid transparent;border-radius:var(--radius-xs);background:transparent;
+  cursor:pointer;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+.dp-cell:hover{background:var(--bg-soft)}
+.dp-cell .dp-d{font-size:13px;line-height:1;color:var(--txt)}
+.dp-cell.other{opacity:.45}
+.dp-cell.other .dp-tag{display:none}
+.dp-cell.other:hover{opacity:.85}
+.dp-cell.weekend .dp-d{color:var(--err)}
+.dp-cell.holiday{background:var(--pink-tint)}
+.dp-cell.holiday:hover{background:var(--pink-tint)}
+.dp-cell.holiday .dp-d{color:var(--err);font-weight:700}
+.dp-cell.makeup .dp-d{color:var(--muted)}
+.dp-cell.today{box-shadow:inset 0 0 0 1px var(--brand)}
+.dp-cell.today .dp-d{color:var(--brand);font-weight:700}
+.dp-cell.sel{border:2px solid var(--brand);z-index:2;
+  box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--brand)}
+.dp-cell.sel .dp-d{color:var(--brand);font-weight:700}
+.dp-tag{position:absolute;top:0;right:1px;font-style:normal;font-size:9px;line-height:1;
+  padding:1px 2px;border-radius:4px;color:#fff;transform:scale(.92);transform-origin:top right}
+.dp-tag.rest{background:var(--err)}
+.dp-tag.work{background:var(--muted);color:var(--card)}
+
+.dp-holist{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;font-size:10px;color:var(--err)}
+.dp-holist span{background:var(--pink-tint);padding:2px 7px;border-radius:999px;line-height:1.5}
+
+.dp-foot{margin-top:9px;padding-top:9px;border-top:1px solid var(--line-2);
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dp-legend{display:flex;gap:8px;font-size:10px;color:var(--muted);flex-wrap:wrap}
+.dp-legend span{display:inline-flex;align-items:center;gap:3px}
+.dp-lg{width:7px;height:7px;border-radius:2px;display:inline-block}
+.dp-lg.wk{background:var(--err);opacity:.55}
+.dp-lg.hd{background:var(--pink-tint);border:1px solid var(--err)}
+.dp-lg.mk{background:var(--muted)}
+.dp-btns{display:flex;gap:6px;margin-left:auto}
+.dp-btn{height:28px;padding:0 11px;border:var(--border-w) solid var(--line);border-radius:999px;
+  background:var(--card);color:var(--txt);font-size:12px;cursor:pointer;white-space:nowrap}
+.dp-btn:hover{border-color:var(--brand);color:var(--brand)}
+.dp-btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.dp-btn.primary:hover{color:#fff;filter:brightness(1.04)}
+
+/* 手机：面板改成从底部升起的抽屉（和常见日程 App 一致） */
+@media(max-width:720px){
+  .dp-panel{left:0!important;right:0!important;bottom:0!important;top:auto!important;width:auto;
+    border-radius:var(--radius) var(--radius) 0 0;border-left:0;border-right:0;border-bottom:0;
+    padding:14px 14px calc(12px + env(safe-area-inset-bottom))}
+  .dp-panel.show{animation:dpUp .2s ease-out}
+  .dp-cell{height:44px}
+  .dp-cell .dp-d{font-size:14px}
+  .dp-btns{margin-left:0;width:100%;justify-content:flex-end}
+  body.dp-lock{overflow:hidden}
+}
+@keyframes dpUp{from{transform:translateY(14px);opacity:.55}to{transform:none;opacity:1}}
