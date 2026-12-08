@@ -5,8 +5,8 @@
 (function () {
   'use strict';
   var MODES = [
-    { id: 'pdf2word', name: 'PDF → Word', desc: '保留版面，逐页转成可编辑文档中的图片', icon: 'W', accept: '.pdf', multi: false, out: 'docx' },
-    { id: 'pdf2wordtext', name: 'PDF → Word（文字版）', desc: '提取可复制文字，适合要改内容的公文', icon: 'T', accept: '.pdf', multi: false, out: 'docx' },
+    { id: 'pdf2word', name: 'PDF → Word（可编辑）', desc: '提取文字到 Word，直接改内容；公章和插图不保留', icon: 'W', accept: '.pdf', multi: false, out: 'docx' },
+    { id: 'pdf2wordimage', name: 'PDF → Word（图片版）', desc: '每页做成图片，版面原样留存，但文字不能编辑', icon: 'I', accept: '.pdf', multi: false, out: 'docx' },
     { id: 'word2pdf', name: 'Word → PDF', desc: 'DOCX 转 PDF，保留标题、列表、表格与图片', icon: 'P', accept: '.docx', multi: false, out: 'pdf' },
     { id: 'pdf2ppt', name: 'PDF → PPT', desc: '每页 PDF 转一页幻灯片，直接汇报用', icon: 'S', accept: '.pdf', multi: false, out: 'pptx' },
     { id: 'pdf2img', name: 'PDF → 图片', desc: '逐页导出 PNG，多页打包 ZIP', icon: 'I', accept: '.pdf', multi: false, out: 'zip' },
@@ -132,10 +132,11 @@
     if (busy) return;
     if (!picked.length) { toast('请先选择文件'); return; }
     busy = true; $('#cvGo').disabled = true; progress(2); status('正在准备…');
+    $('#cvResult').innerHTML = '';   // 清掉上一次的转换结果，失败后不能残留旧的「转换完成」
     var scale = parseFloat($('#cvScale').value) || 1.8;
     var fn = {
-      pdf2word: function () { return pdfToWord(scale, false); },
-      pdf2wordtext: function () { return pdfToWord(scale, true); },
+      pdf2word: function () { return pdfToWordText(); },
+      pdf2wordimage: function () { return pdfToWordImage(scale); },
       word2pdf: wordToPdf,
       pdf2ppt: function () { return pdfToPpt(scale); },
       pdf2img: function () { return pdfToImages(scale); },
@@ -143,6 +144,7 @@
     }[mode.id];
     fn().then(function (r) {
       finish(r.blob, r.ext, r.name);
+      if (r.note) status('转换完成：' + r.note);
     }).catch(function (err) {
       status('转换失败：' + (err && err.message ? err.message : err));
       toast('转换失败，请看下方提示');
@@ -150,56 +152,176 @@
     }).then(function () { busy = false; $('#cvGo').disabled = false; });
   }
 
-  // PDF → Word（图片版保真 / 文字版可编辑）
-  function pdfToWord(scale, textMode) {
-    var L = ensurePdfjs();
+  // PDF → Word 文字版：从 PDF 文字层重建可编辑段落
+  // 说明：只处理文字层；扫描件/图片 PDF 没有文字，明确提示，不生成空文档忽悠人。
+  // 部分 PDF（尤其 CUPS/老字体生成）提取出的汉字是康熙部首兼容字形（⼯／⽂／⼀），
+  // 只把这些兼容区字符做 NFKC 归一，转成正常汉字，保证在 Word 里可搜索、可复制。
+  // 康熙部首 NFKC 就能还原；CJK 部首补充区没有兼容映射，补一张常用简体字表
+  var RADICAL_MAP = {
+    '\u2EC1': '虎', '\u2EC2': '衣', '\u2EC4': '西', '\u2EC5': '见', '\u2EC9': '贝',
+    '\u2ECB': '车', '\u2ED3': '长', '\u2ED4': '门', '\u2ED8': '青', '\u2EDA': '页',
+    '\u2EDB': '风', '\u2EDC': '飞', '\u2EE0': '食', '\u2EE2': '马', '\u2EE3': '骨',
+    '\u2EE4': '鬼', '\u2EE5': '鱼', '\u2EE6': '鸟', '\u2EE8': '麦', '\u2EE9': '黄',
+    '\u2EEB': '齐', '\u2EEC': '齐', '\u2EED': '齿', '\u2EEE': '齿',
+    '\u2EEF': '龙', '\u2EF0': '龙', '\u2EF1': '龟', '\u2EF3': '龟'
+  };
+  function normalizeCJK(s) {
+    return String(s == null ? '' : s).replace(/[\u2E80-\u2FDF\uF900-\uFAFF]/g, function (ch) {
+      if (RADICAL_MAP[ch]) return RADICAL_MAP[ch];
+      try { var n = ch.normalize('NFKC'); return n && n.length ? n : ch; } catch (e) { return ch; }
+    });
+  }
+  function pdfTextLines(items, pageW, pageH) {
+    var rows = [];
+    items.forEach(function (it) {
+      var s = normalizeCJK(it.str).replace(/[\r\n\u00ad]/g, '');
+      if (!s) return;
+      var t = it.transform || [1, 0, 0, 1, 0, 0];
+      var x = Number(t[4]) || 0, y = Number(t[5]) || 0;
+      var fs = Math.abs(Number(t[3]) || Number(t[0]) || 11);
+      var w = Number(it.width) || 0;
+      var font = String(it.fontName || '');
+      var tol = Math.max(2.5, fs * 0.45);
+      var row = null;
+      for (var i = rows.length - 1; i >= 0; i--) {
+        if (Math.abs(rows[i].y - y) <= tol) { row = rows[i]; break; }
+        if (rows[i].y - y > tol * 3) break;
+      }
+      if (!row) { row = { y: y, parts: [], x0: x, fs: fs }; rows.push(row); }
+      var last = row.parts[row.parts.length - 1];
+      if (last) {
+        var gap = x - (last.x + last.w);
+        if (gap > Math.max(1.2, fs * 0.26) && !/^\s/.test(s)) {
+          row.parts.push({ str: ' ', x: last.x + last.w, w: gap, fs: fs, bold: false });
+        }
+      }
+      row.parts.push({ str: s, x: x, w: w, fs: fs, bold: /bold|black|heavy/i.test(font) });
+      if (x < row.x0) row.x0 = x;
+      if (fs > row.fs) row.fs = fs;
+    });
+    rows.sort(function (a, b) { return b.y - a.y; });
+    return rows.map(function (r) {
+      r.parts.sort(function (a, b) { return a.x - b.x; });
+      var text = r.parts.map(function (p) { return p.str; }).join('').replace(/[ \t]+/g, ' ').trim();
+      if (!text) return null;
+      var lastP = r.parts[r.parts.length - 1];
+      var right = lastP.x + lastP.w;
+      var fs = r.fs;
+      var center = Math.abs((r.x0 + right) / 2 - pageW / 2) < Math.max(14, pageW * 0.045);
+      var toRight = r.x0 > pageW * 0.45 && right > pageW * 0.86;
+      var heading = fs >= 18 ? 1 : (fs >= 14 && r.y > pageH * 0.68 && center ? 2 : 0);
+      return {
+        text: text, fs: fs, y: r.y, x0: r.x0,
+        bold: r.parts.some(function (p) { return p.bold; }) || heading > 0,
+        align: center ? 'center' : (toRight ? 'right' : 'left'),
+        heading: heading
+      };
+    }).filter(Boolean);
+  }
+
+  // 相邻行合并成一段：行距正常、缩进一致、非标题才合并，英文之间补空格
+  function pdfTextParagraphs(lines) {
+    var out = [];
+    lines.forEach(function (ln) {
+      var prev = out[out.length - 1], join = false;
+      if (prev && !ln.heading && !prev.heading && ln.align === prev.align) {
+        var gap = prev.lastY - ln.y;
+        if (gap > prev.fs * 0.85 && gap < prev.fs * 2.2 && Math.abs(ln.x0 - prev.x0) < prev.fs * 0.9) join = true;
+      }
+      if (join) {
+        var a = prev.text.charAt(prev.text.length - 1), b = ln.text.charAt(0);
+        prev.text += (/[A-Za-z0-9]/.test(a) && /[A-Za-z0-9]/.test(b) ? ' ' : '') + ln.text;
+        prev.lastY = ln.y;
+      } else {
+        out.push({ text: ln.text, fs: ln.fs, bold: ln.bold, align: ln.align, heading: ln.heading, x0: ln.x0, lastY: ln.y });
+      }
+    });
+    return out;
+  }
+
+  function pdfWordParagraph(D, p) {
+    var size = Math.max(18, Math.min(60, Math.round(p.fs * 2)));   // docx 字号单位：半磅
+    var run = { text: p.text, size: size };
+    if (p.bold || p.heading) run.bold = true;
+    var opts = { children: [new D.TextRun(run)], spacing: { after: p.heading ? 180 : 90 } };
+    if (p.heading === 1) opts.heading = D.HeadingLevel.HEADING_1;
+    else if (p.heading === 2) opts.heading = D.HeadingLevel.HEADING_2;
+    if (p.align === 'center') opts.alignment = D.AlignmentType.CENTER;
+    else if (p.align === 'right') opts.alignment = D.AlignmentType.RIGHT || D.AlignmentType.END;
+    return new D.Paragraph(opts);
+  }
+
+  function pdfToWordText() {
+    var L = ensurePdfjs(), D = window.docx;
+    if (!D) throw new Error('Word 生成库未加载，请刷新页面重试');
+    status('正在读取 PDF 文字层…'); progress(8);
     return bufOf(picked[0]).then(function (buf) { return L.getDocument({ data: buf }).promise; }).then(function (pdf) {
       var jobs = [];
-      if (textMode) {
-        for (var p = 1; p <= pdf.numPages; p++) jobs.push(pdf.getPage(p).then(function (page) { return page.getTextContent(); }));
-      } else {
-        for (var i = 1; i <= pdf.numPages; i++) jobs.push(pdf.getPage(i).then(function (page) { return renderPage(page, scale); }));
+      for (var p = 1; p <= pdf.numPages; p++) {
+        jobs.push(pdf.getPage(p).then(function (page) {
+          return page.getTextContent().then(function (tc) {
+            var vp = page.getViewport({ scale: 1 });
+            return { items: tc.items || [], w: vp.width, h: vp.height };
+          });
+        }));
       }
+      return Promise.all(jobs);
+    }).then(function (pages) {
+      var chars = 0;
+      pages.forEach(function (pg) {
+        pg.items.forEach(function (it) { chars += String(it.str || '').replace(/\s/g, '').length; });
+      });
+      if (!chars) {
+        throw new Error('这份 PDF 没有可提取的文字（多半是扫描件或整页图片），转成 Word 也不会有文字。请改用「PDF → Word（图片版）」原样留存，或先做 OCR 识别。');
+      }
+      status('正在排版可编辑 Word…'); progress(78);
+      var children = [], blank = 0;
+      pages.forEach(function (pg, pi) {
+        var paras = pdfTextParagraphs(pdfTextLines(pg.items, pg.w, pg.h));
+        if (!paras.length) blank++;
+        paras.forEach(function (p) { children.push(pdfWordParagraph(D, p)); });
+        if (pi < pages.length - 1) children.push(new D.Paragraph({ children: [new D.PageBreak()] }));
+      });
+      var doc = new D.Document({ sections: [{ children: children }] });
+      return D.Packer.toBlob(doc).then(function (blob) {
+        return {
+          blob: blob, ext: 'docx',
+          note: '文字已提取为可编辑内容；' + (blank ? ('有 ' + blank + ' 页没有文字层，已留空白页；') : '') + '公章、插图不会带进 Word'
+        };
+      });
+    });
+  }
+
+  // PDF → Word 图片版：只在用户主动选「图片版」时用，每页一张图，文字不可编辑
+  function pdfToWordImage(scale) {
+    var L = ensurePdfjs();
+    status('正在逐页渲染…'); progress(6);
+    return bufOf(picked[0]).then(function (buf) { return L.getDocument({ data: buf }).promise; }).then(function (pdf) {
+      var jobs = [];
+      for (var i = 1; i <= pdf.numPages; i++) jobs.push(pdf.getPage(i).then(function (page) { return renderPage(page, scale); }));
       var done = 0;
       return Promise.all(jobs.map(function (j) { return j.then(function (r) { done++; progress(5 + Math.round(done / jobs.length * 60)); status('正在处理第 ' + done + ' / ' + jobs.length + ' 页'); return r; }); }))
         .then(function (results) {
           status('正在生成 Word…'); progress(75);
           var D = window.docx;
           if (!D) throw new Error('Word 生成库未加载');
-          var children = [], ready;
-          if (textMode) {
-            results.forEach(function (tc, pi) {
-              var lines = [], lastY = null, cur = '';
-              (tc.items || []).forEach(function (it) {
-                var y = Math.round(it.transform[5]);
-                if (lastY !== null && Math.abs(y - lastY) > 4) { if (cur.trim()) lines.push(cur.trim()); cur = ''; }
-                cur += it.str; lastY = y;
-              });
-              if (cur.trim()) lines.push(cur.trim());
-              lines.forEach(function (line) {
-                children.push(new D.Paragraph({ children: [new D.TextRun(line)], spacing: { after: 120 } }));
-              });
-              if (pi < results.length - 1) children.push(new D.Paragraph({ children: [new D.PageBreak()] }));
+          var children = [];
+          // 按页顺序转图片，Promise.all 保持数组顺序，避免页序错乱
+          return Promise.all(results.map(function (cv) {
+            return canvasBlob(cv, 'image/png').then(function (b) { return b.arrayBuffer(); });
+          })).then(function (buffers) {
+            buffers.forEach(function (ab, i) {
+              var cv = results[i];
+              children.push(new D.Paragraph({
+                children: [new D.ImageRun({ data: ab, transformation: { width: 620, height: Math.round(620 * cv.height / cv.width) }, type: 'png' })],
+                spacing: { after: 200 }
+              }));
+              if (i < buffers.length - 1) children.push(new D.Paragraph({ children: [new D.PageBreak()] }));
             });
-            ready = Promise.resolve();
-          } else {
-            // 按页顺序转图片，Promise.all 保持数组顺序，避免页序错乱
-            ready = Promise.all(results.map(function (cv) {
-              return canvasBlob(cv, 'image/png').then(function (b) { return b.arrayBuffer(); });
-            })).then(function (buffers) {
-              buffers.forEach(function (ab, i) {
-                var cv = results[i];
-                children.push(new D.Paragraph({
-                  children: [new D.ImageRun({ data: ab, transformation: { width: 620, height: Math.round(620 * cv.height / cv.width) }, type: 'png' })],
-                  spacing: { after: 200 }
-                }));
-                if (i < buffers.length - 1) children.push(new D.Paragraph({ children: [new D.PageBreak()] }));
-              });
-            });
-          }
-          return ready.then(function () {
             var doc = new D.Document({ sections: [{ children: children }] });
-            return D.Packer.toBlob(doc).then(function (blob) { return { blob: blob, ext: 'docx' }; });
+            return D.Packer.toBlob(doc).then(function (blob) {
+              return { blob: blob, ext: 'docx', note: '图片版每页是图片，文字不能编辑；要改文字请选「PDF → Word（可编辑）」' };
+            });
           });
         });
     });
