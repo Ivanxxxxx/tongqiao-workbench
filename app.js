@@ -28,7 +28,7 @@
     { id: 'seating', name: '宴席排座', cat: '业务工具', desc: '名单导入、四种场景一键排位、导出 PNG 与座位清单 Excel', icon: '🍽', color: '#0d9488', type: 'module', path: 'modules/seating/index.html', group: '常用工具', show: true, pinned: true },
     { id: 'pdf', name: '格式转换', cat: '效率工具', desc: 'PDF 与 Word / PPT / 图片互转，本机处理不上传', icon: '转', color: '#8b6fc0', type: 'native', native: 'pdf', path: '', group: '常用工具', show: true, pinned: true },
     { id: 'ai', name: 'AI 助手', cat: 'AI 工具', desc: '接魔搭实时模型列表，分类选模型，对话写公文/改材料/生图', icon: '✦', color: '#d946a6', type: 'native', native: 'ai', path: '', group: '常用工具', show: true, pinned: true },
-    { id: 'govdoc', name: '公文写作素材库', cat: 'AI 工具', desc: '158 份范文金句、文种模板与统侨/政务定向素材，可检索引用', icon: '文', color: '#c65b85', type: 'native', native: 'govdoc', path: '', group: '常用工具', show: true, pinned: false }
+    { id: 'govdoc', name: '公文写作', cat: 'AI 工具', desc: '选文种、填要素，一键生成规范公文全文，可导出 Word；附风格参考素材', icon: '文', color: '#c65b85', type: 'native', native: 'govdoc', path: '', group: '常用工具', show: true, pinned: false }
   ];
   // 老配置升级：v9 的加班是 iframe、没有 PDF 工具；首次加载时原地迁移，不丢用户排序
   function migrateTools(list) {
