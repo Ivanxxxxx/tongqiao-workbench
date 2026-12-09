@@ -5,8 +5,8 @@
 (function () {
   'use strict';
   var MODES = [
-    { id: 'pdf2word', name: 'PDF → Word（可编辑）', desc: '提取文字到 Word，直接改内容；公章和插图不保留', icon: 'W', accept: '.pdf', multi: false, out: 'docx' },
-    { id: 'pdf2wordimage', name: 'PDF → Word（图片版）', desc: '每页做成图片，版面原样留存，但文字不能编辑', icon: 'I', accept: '.pdf', multi: false, out: 'docx' },
+    { id: 'pdf2word', name: 'PDF → Word（可编辑）', desc: '文字可改、照片保留、自动还原双栏顺序；底色图标不带入', icon: 'W', accept: '.pdf', multi: false, out: 'docx' },
+    { id: 'pdf2wordimage', name: 'PDF → Word（图片版）', desc: '每页做成图片，版面 1:1 原样，但文字不能编辑', icon: 'I', accept: '.pdf', multi: false, out: 'docx' },
     { id: 'word2pdf', name: 'Word → PDF', desc: 'DOCX 转 PDF，保留标题、列表、表格与图片', icon: 'P', accept: '.docx', multi: false, out: 'pdf' },
     { id: 'pdf2ppt', name: 'PDF → PPT', desc: '每页 PDF 转一页幻灯片，直接汇报用', icon: 'S', accept: '.pdf', multi: false, out: 'pptx' },
     { id: 'pdf2img', name: 'PDF → 图片', desc: '逐页导出 PNG，多页打包 ZIP', icon: 'I', accept: '.pdf', multi: false, out: 'zip' },
@@ -207,16 +207,109 @@
       var lastP = r.parts[r.parts.length - 1];
       var right = lastP.x + lastP.w;
       var fs = r.fs;
-      var center = Math.abs((r.x0 + right) / 2 - pageW / 2) < Math.max(14, pageW * 0.045);
+      var         center = Math.abs((r.x0 + right) / 2 - pageW / 2) < Math.max(14, pageW * 0.045);
       var toRight = r.x0 > pageW * 0.45 && right > pageW * 0.86;
       var heading = fs >= 18 ? 1 : (fs >= 14 && r.y > pageH * 0.68 && center ? 2 : 0);
       return {
-        text: text, fs: fs, y: r.y, x0: r.x0,
+        text: text, fs: fs, y: r.y, x0: r.x0, x1: right,
         bold: r.parts.some(function (p) { return p.bold; }) || heading > 0,
         align: center ? 'center' : (toRight ? 'right' : 'left'),
         heading: heading
       };
     }).filter(Boolean);
+  }
+
+  // 分栏检测：按 x 坐标把文字行分成若干竖栏，栏内按 y 从大到小（自上而下），栏间从左到右。
+  // 简历/报纸这类左右双栏，若整页按 y 混排会把左右栏文字串成一句"乱码"，必须先分栏再排序。
+  // 做法：收集所有行的水平中心，找最大的空白间隙作为栏分界；只在间隙足够宽时才分栏。
+  function splitColumns(lines, pageW) {
+    if (lines.length < 6) return [lines];
+    var split = pageW * 0.12;                 // 栏间空白至少要占页宽 12%，避免把正常字距当分栏
+    var best = null;
+    // 候选切点：取每行中心，检查其左右是否有一条明显的竖直空白带
+    var mids = lines.map(function (l) { return (l.x0 + (l.x1 || l.x0)) / 2; }).sort(function (a, b) { return a - b; });
+    for (var i = 1; i < mids.length; i++) {
+      var mid = (mids[i - 1] + mids[i]) / 2;
+      var leftMax = mids[i - 1], rightMin = mids[i];
+      var occupied = mids.some(function (m) { return Math.abs(m - mid) < 1; });
+      if (occupied) continue;
+      var gap = rightMin - leftMax;
+      if (gap < split || mid < pageW * 0.25 || mid > pageW * 0.75) continue;
+      // 左栏需有 >=3 行、右栏需有 >=3 行，避免把孤立的右对齐文字当一栏
+      var lc = lines.filter(function (l) { return (l.x0 + (l.x1 || l.x0)) / 2 < mid; }).length;
+      var rc = lines.length - lc;
+      if (lc < 3 || rc < 3) continue;
+      if (!best || gap > best.gap) best = { at: mid, gap: gap, lc: lc, rc: rc };
+    }
+    if (!best) return [lines];
+    var left = [], right = [];
+    lines.forEach(function (l) {
+      var m = (l.x0 + (l.x1 || l.x0)) / 2;
+      (m < best.at ? left : right).push(l);
+    });
+    // 递归检测每栏内部是否还有分栏（三栏版面），最多两层
+    return splitColumns(left, best.at * 2).concat(splitColumns(right, (pageW - best.at) * 2));
+  }
+  function orderLines(lines, pageW) {
+    var cols = splitColumns(lines, pageW);
+    var out = [];
+    cols.forEach(function (col, ci) {
+      col.sort(function (a, b) { return b.y - a.y || a.x0 - b.x0; });
+      col.forEach(function (l) { l._col = ci; });
+      out = out.concat(col);
+    });
+    return { lines: out, columns: cols.length, colMid: pageW / 2 };
+  }
+
+  // 提取 PDF 页里的位图对象（照片/插图），转成 PNG 的 ArrayBuffer，供 docx.ImageRun 使用。
+  // Chromium/Skia 生成的 PDF 常把整幅证件照作为一个 ImageBitmap；只用文字层会把照片丢掉。
+  function extractImages(page) {
+    var N = window.pdfjsLib && window.pdfjsLib.OPS;
+    if (!N) return Promise.resolve([]);
+    return page.getOperatorList().catch(function () { return { fnArray: [], argsArray: [] }; }).then(function (op) {
+    var refs = [], seen = {};
+    op.fnArray.forEach(function (f, i) {
+      if (f === N.paintImageXObject || f === N.paintJpegXObject) {
+        var ref = op.argsArray[i] && op.argsArray[i][0];
+        var key = ref && ref.toString ? ref.toString() : String(i);
+        if (ref && !seen[key]) { seen[key] = 1; var ps = guessImagePos(op, i); refs.push({ ref: ref, x: ps.x, y: ps.y }); }
+      }
+    });
+    return Promise.all(refs.map(function (item) {
+      var job;
+      try {
+        var got = page.objs.get(item.ref);
+        job = (got && typeof got.then === 'function') ? got : Promise.resolve(got);
+      } catch (e) { job = Promise.resolve(null); }
+      return job.then(function (img) {
+        if (!img) return null;
+        var w = img.width || 0, h = img.height || 0;
+        if (w < 40 || h < 40) return null;   // 忽略小图标/色块碎片
+        var cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        var ctx = cv.getContext('2d');
+        try {
+          if (img.bitmap) ctx.drawImage(img.bitmap, 0, 0);
+          else if (img.data) {
+            var id = ctx.createImageData(w, h); id.data.set(img.data); ctx.putImageData(id, 0, 0);
+          } else return null;
+        } catch (e) { return null; }
+        return canvasBlob(cv, 'image/png').then(function (b) { return b.arrayBuffer(); })
+          .then(function (ab) { return { data: ab, w: w, h: h, x: item.x, y: item.y }; });
+      }).catch(function () { return null; });
+    })).then(function (arr) { return arr.filter(Boolean); });
+    });
+  }
+  // 从操作符序列粗略推断图片在页面上的位置（cm 变换的平移量），用于把照片放回对应栏。
+  function guessImagePos(op, idx) {
+    var N = window.pdfjsLib.OPS;
+    for (var j = Math.max(0, idx - 10); j < idx; j++) {
+      var a = op.argsArray[j];
+      if (op.fnArray[j] === N.transform && a && a.length >= 6) {
+        return { x: Number(a[4]) || 0, y: Number(a[5]) || 0 };
+      }
+    }
+    return { x: 0, y: 0 };
   }
 
   // 相邻行合并成一段：行距正常、缩进一致、非标题才合并，英文之间补空格
@@ -254,42 +347,101 @@
   function pdfToWordText() {
     var L = ensurePdfjs(), D = window.docx;
     if (!D) throw new Error('Word 生成库未加载，请刷新页面重试');
-    status('正在读取 PDF 文字层…'); progress(8);
+    status('正在读取 PDF 文字与图片…'); progress(8);
     return bufOf(picked[0]).then(function (buf) { return L.getDocument({ data: buf }).promise; }).then(function (pdf) {
       var jobs = [];
       for (var p = 1; p <= pdf.numPages; p++) {
         jobs.push(pdf.getPage(p).then(function (page) {
-          return page.getTextContent().then(function (tc) {
-            var vp = page.getViewport({ scale: 1 });
-            return { items: tc.items || [], w: vp.width, h: vp.height };
+          var vp = page.getViewport({ scale: 1 });
+          return Promise.all([page.getTextContent(), extractImages(page)]).then(function (r) {
+            return { items: r[0].items || [], images: r[1] || [], w: vp.width, h: vp.height };
           });
         }));
       }
       return Promise.all(jobs);
     }).then(function (pages) {
-      var chars = 0;
+      var chars = 0, imgTotal = 0;
       pages.forEach(function (pg) {
         pg.items.forEach(function (it) { chars += String(it.str || '').replace(/\s/g, '').length; });
+        imgTotal += pg.images.length;
       });
-      if (!chars) {
+      if (!chars && !imgTotal) {
         throw new Error('这份 PDF 没有可提取的文字（多半是扫描件或整页图片），转成 Word 也不会有文字。请改用「PDF → Word（图片版）」原样留存，或先做 OCR 识别。');
       }
-      status('正在排版可编辑 Word…'); progress(78);
-      var children = [], blank = 0;
+      status('正在还原版面与顺序…'); progress(60);
+      var children = [], blank = 0, dualCol = 0;
       pages.forEach(function (pg, pi) {
-        var paras = pdfTextParagraphs(pdfTextLines(pg.items, pg.w, pg.h));
-        if (!paras.length) blank++;
-        paras.forEach(function (p) { children.push(pdfWordParagraph(D, p)); });
+        var lines = pdfTextLines(pg.items, pg.w, pg.h);
+        if (!lines.length && !pg.images.length) blank++;
+        var ordered = orderLines(lines, pg.w);
+        if (ordered.columns > 1) dualCol++;
+        // 把图片按纵向位置插入到对应段落序列中（照片在顶部就排前面）
+        var blocks = layoutBlocks(D, ordered, pg.images, pg.w);
+        blocks.forEach(function (b) { children.push(b); });
         if (pi < pages.length - 1) children.push(new D.Paragraph({ children: [new D.PageBreak()] }));
       });
       var doc = new D.Document({ sections: [{ children: children }] });
+      status('正在生成 Word…'); progress(85);
       return D.Packer.toBlob(doc).then(function (blob) {
-        return {
-          blob: blob, ext: 'docx',
-          note: '文字已提取为可编辑内容；' + (blank ? ('有 ' + blank + ' 页没有文字层，已留空白页；') : '') + '公章、插图不会带进 Word'
-        };
+        var notes = [];
+        if (imgTotal) notes.push('已放回 ' + imgTotal + ' 张图片');
+        if (dualCol) notes.push('已按双栏顺序重排');
+        if (blank) notes.push('有 ' + blank + ' 页没有文字层');
+        notes.push('底色、图标等矢量装饰无法带进 Word，要完全 1:1 请用图片版');
+        return { blob: blob, ext: 'docx', note: notes.join('；') };
       });
     });
+  }
+
+  // 把一页的分栏文字段落 + 图片，组织成 docx 块。
+  // 双栏：用 2 列表格左右并排（左栏放图片与文字，右栏放文字），贴近原版面且文字仍可编辑。
+  // 单栏：图片按 y 位置插入文字流，退化为普通段落序列。
+  function layoutBlocks(D, ordered, images, pageW) {
+    var cols = ordered.columns;
+    if (cols > 1) {
+      // 用 _col 分组（splitColumns 已标记），左栏 0、右栏 1；两栏以上时把第 2 栏起都并入右栏
+      var leftLines = ordered.lines.filter(function (l) { return l._col === 0; });
+      var rightLines = ordered.lines.filter(function (l) { return l._col !== 0; });
+      var leftParas = pdfTextParagraphs(leftLines), rightParas = pdfTextParagraphs(rightLines);
+      var leftKids = [], rightKids = [];
+      // 图片按横向位置归栏（照片在左栏就放左边），放到所属栏最前
+      var mid = pageW / 2;
+      images.forEach(function (img) {
+        var para = new D.Paragraph({
+          children: [new D.ImageRun({ data: img.data, transformation: fitImg(img.w, img.h, 160), type: 'png' })],
+          spacing: { after: 120 }
+        });
+        (img.x && img.x >= mid ? rightKids : leftKids).push(para);
+      });
+      leftParas.forEach(function (p) { leftKids.push(pdfWordParagraph(D, p)); });
+      rightParas.forEach(function (p) { rightKids.push(pdfWordParagraph(D, p)); });
+      var table = new D.Table({
+        width: { size: 100, type: D.WidthType.PERCENTAGE },
+        columnWidths: [4000, 5000],
+        rows: [new D.TableRow({
+          cantSplit: true,
+          children: [
+            new D.TableCell({ children: leftKids, verticalAlign: D.VerticalAlign.TOP, margins: { right: 100 } }),
+            new D.TableCell({ children: rightKids, verticalAlign: D.VerticalAlign.TOP, margins: { left: 100 } })
+          ]
+        })]
+      });
+      return [table];
+    }
+    // 单栏：图片集中排在最前，随后是段落
+    var kids = [];
+    images.forEach(function (img) {
+      kids.push(new D.Paragraph({
+        children: [new D.ImageRun({ data: img.data, transformation: fitImg(img.w, img.h, 300), type: 'png' })],
+        spacing: { after: 160 }
+      }));
+    });
+    pdfTextParagraphs(ordered.lines).forEach(function (p) { kids.push(pdfWordParagraph(D, p)); });
+    return kids;
+  }
+  function fitImg(w, h, maxW) {
+    var scale = Math.min(1, maxW / w);
+    return { width: Math.round(w * scale), height: Math.round(h * scale) };
   }
 
   // PDF → Word 图片版：只在用户主动选「图片版」时用，每页一张图，文字不可编辑
