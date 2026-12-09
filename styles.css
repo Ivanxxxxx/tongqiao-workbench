@@ -1190,12 +1190,10 @@ body.tool-mode .wrap{padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 .ce-size button.on{background:var(--brand);color:#fff;border-color:transparent;font-weight:700}
 @media(max-width:420px){.ce-ctrl{gap:8px}.ce-size button{padding:5px 8px}}
 
-/* ---------- PC 顶栏导航：加大、工具入口更醒目 ---------- */
+/* ---------- PC 顶栏导航：加大，但不给工具入口单独加框 ---------- */
 @media(min-width:861px){
   .nav-item{font-size:14px;padding:9px 15px;gap:7px}
   .nav-item svg{width:18px;height:18px}
-  .nav-item[data-view="tools"]{border:1.5px solid var(--brand);color:var(--brand)}
-  .nav-item[data-view="tools"].active{border-color:transparent}
 }
 
 /* ---------- 移动端：切成真正的 App 外壳 ---------- */
