@@ -106,9 +106,9 @@
             '<div class="ai-setrow"><input type="password" id="aiToken" placeholder="粘贴 ModelScope Access Token（ms-...）" />' +
             '<button class="ot-btn ghost" id="aiSaveToken">保存</button></div>' +
             '<div class="ai-mini">云端版已配服务端 Token，可免填直接用；本机直连需填。Token 仅用于本机浏览器请求魔搭，不写入配置、不上传。</div>' +
-            '<div class="ai-setrow" style="margin-top:10px"><input type="password" id="aiCookie" placeholder="粘贴魔搭网页登录 Cookie（含 m_session_id=...）" />' +
+            '<div class="ai-setrow" style="margin-top:10px"><input type="password" id="aiCookie" placeholder="粘贴整串 Cookie，或只粘 m_session_id 的值，都认" />' +
             '<button class="ot-btn ghost" id="aiSaveCookie">保存</button><button class="ot-btn ghost" id="aiClearCookie">清除</button></div>' +
-            '<div class="ai-mini">签到用。魔粒是「带登录态访问魔搭站点自动发」，官方没有领取按钮，Token 不算登录态，所以要这份 Cookie。只存服务端本机 data 目录，不进仓库、不云同步。浏览器 F12 → Application → Cookies → 复制 modelscope.cn 全部 Cookie 即可。</div>' +
+            '<div class="ai-mini">签到用。魔粒随「带登录态的访问」自动发放，Token 不算登录态。整串或单个值都能自动补全成 m_session_id。只存服务端本机 data 目录，不进仓库、不云同步。Mac Chrome 取法：⌥⌘E 开 Network → ⌘R 刷新 → 点第一条 www.modelscope.cn → Headers → Request Headers 里 cookie 那行右键 Copy value。</div>' +
           '</details>' +
         '</section>' +
       '</div>';
@@ -179,6 +179,21 @@
   }
 
   // ---------- 每日签到（服务端带 Cookie 自动跑） ----------
+  // 兼容几种粘贴方式：整串 Cookie / 只有 m_session_id 的值 / 带 Cookie: 前缀 / 多行
+  function normCookie(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    s = s.replace(/^\s*cookie\s*:\s*/i, '');
+    s = s.replace(/^["']+|["']+$/g, '').trim();
+    s = s.replace(/[\r\n]+/g, '; ');
+    if (s.indexOf(';') < 0 && s.indexOf('=') < 0 && /^[A-Za-z_][\w.-]*\s*:\s*\S+$/.test(s)) {
+      s = s.replace(/\s*:\s*/, '=');
+    }
+    s = s.replace(/;[\s;]+/g, ';').replace(/^;+|;+$/g, '').trim();
+    if (!s) return '';
+    if (s.indexOf('=') < 0) return 'm_session_id=' + s;
+    return s;
+  }
   function ckState(text, cls) {
     var s = $('#aiCkState');
     if (s) { s.textContent = text; s.className = 'ai-ck-state' + (cls ? ' ' + cls : ''); }
@@ -192,6 +207,9 @@
       if (d.doneToday) {
         var lb = d.last || {};
         ckState('今日已签到' + (typeof lb.delta === 'number' && lb.delta > 0 ? ' +' + lb.delta : ''), 'ok');
+      } else if (d.last && d.last.ok === false) {
+        // 上次尝试失败：把真实原因留在界面上，别只说「未签到」
+        ckState(d.last.msg || d.last.note || '上次签到未成功，点右侧重试', 'warn');
       } else {
         ckState('今日未签到，点右侧执行', 'warn');
       }
@@ -203,7 +221,7 @@
     b.disabled = true; ckState('正在签到…');
     msFetch('checkin', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cookie: ($('#aiCookie') || {}).value || '' })
+      body: JSON.stringify({ cookie: normCookie(($('#aiCookie') || {}).value || '') })
     }).then(function (r) { return r.json(); }).then(function (d) {
       b.disabled = false;
       if (d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
@@ -220,13 +238,18 @@
     }).catch(function (e) { b.disabled = false; ckState('签到请求失败'); toast('签到失败：' + e.message); });
   }
   function saveCookie() {
-    var v = (($('#aiCookie') || {}).value || '').trim();
+    var v = normCookie(($('#aiCookie') || {}).value || '');
     if (!v) { toast('先粘贴 Cookie'); return; }
     msFetch('checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie: v }) })
       .then(function (r) { return r.json(); }).then(function (d) {
         if (d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
-        if (d.ok) { ckState('签到成功' + (d.delta > 0 ? ' +' + d.delta + ' 魔粒' : ''), 'ok'); toast('Cookie 已保存，今日签到完成'); }
-        else { ckState(d.msg || 'Cookie 可能已失效', 'warn'); toast(d.msg || 'Cookie 无效'); }
+        if (d.ok) {
+          ckState('签到成功' + (d.delta > 0 ? ' +' + d.delta + ' 魔粒' : '（今日已领过）'), 'ok');
+          toast('Cookie 已保存，今日签到完成');
+        } else {
+          ckState(d.msg || 'Cookie 可能已失效', 'warn');
+          toast(d.msg || 'Cookie 无效');
+        }
         if ($('#aiCookie')) $('#aiCookie').value = '';
       }).catch(function (e) { toast('保存失败：' + e.message); });
   }
