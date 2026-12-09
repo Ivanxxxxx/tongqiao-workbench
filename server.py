@@ -100,11 +100,20 @@ def _get(url, headers, timeout=25):
         return 0, str(e)
 
 
+def _fp(t):
+    """Token 指纹（前 7 位+长度），只用于排障，不泄露完整令牌。"""
+    t = (t or "").strip()
+    return "%s…(%d)" % (t[:7], len(t)) if t else ""
+
+
 def query_balance(token):
     if not token:
         return None
     code, body = _get(SITE + "/openapi/v1/magicubes/balance",
                       {"Authorization": "Bearer " + token, "User-Agent": UA})
+    if code != 200:
+        # Bearer 被拒时改用网页会话票再试一次（同一定额接口，实测两条路都通）
+        code, body = _sess_get("/openapi/v1/magicubes/balance", token)
     if code != 200:
         return None
     try:
@@ -217,12 +226,19 @@ def do_checkin(token, cookie=""):
 
     # ① 这一枪就是「今天的登录」
     code, body = _sess_get("/api/v1/users/login/info", token)
+    if code in (401, 403):
+        # 前端存的 Token 可能是旧的/不完整的：换服务端配置的那份再试一次
+        alt = server_token()
+        if alt and alt != token:
+            c2, b2 = _sess_get("/api/v1/users/login/info", alt)
+            if c2 == 200:
+                token, code, body = alt, c2, b2
     if code != 200:
         msg = "魔搭登录接口 HTTP %s" % code
         if code in (401, 403):
             msg = "Token 失效或无权限（HTTP %s），请重新生成 Access Token" % code
         return {"ok": False, "reason": "token_invalid", "msg": msg,
-                "upstreamCode": str(code), "date": _today()}
+                "upstreamCode": str(code), "tokenFp": _fp(token), "date": _today()}
     who = ""
     try:
         d0 = (json.loads(body) or {}).get("Data") or {}
@@ -263,6 +279,7 @@ def do_checkin(token, cookie=""):
         "apiSuccess": ok,
         "note": "",
         "msg": msg,
+        "tokenFp": _fp(token),
         "earn": earn,
         "earnToday": earned,
         "dailyActive": da,
@@ -343,24 +360,16 @@ class Handler(SimpleHTTPRequestHandler):
                 or p.startswith("/v1/chat/completions"))
 
     def _balance(self):
-        """GET /msapi/balance —— 用服务端 Token 查魔粒余额，前端免填。"""
+        """GET /msapi/balance —— 查魔粒余额；前端 Token 不灵时自动换服务端配置的那份。"""
         tk = self._req_token()
-        if not tk:
-            return self._json(200, {"success": False, "reason": "no_server_token"})
-        req = urllib.request.Request(
-            SITE + "/openapi/v1/magicubes/balance",
-            headers={"Authorization": "Bearer " + tk, "User-Agent": "tq-workbench"},
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                data = resp.read()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-        except Exception as e:
-            self._json(502, {"success": False, "error": str(e)})
+        b = query_balance(tk)
+        alt = server_token()
+        if b is None and alt and alt != tk:
+            b = query_balance(alt)
+        if b is None:
+            return self._json(200, {"success": False, "reason": "balance_unavailable",
+                                    "tokenFp": _fp(tk)})
+        return self._json(200, {"success": True, "data": b, "tokenFp": _fp(tk)})
 
     def _headers(self):
         h = {}
@@ -396,6 +405,7 @@ class Handler(SimpleHTTPRequestHandler):
             "today": _today(),
             "doneToday": st.get("lastDoneDate") == _today(),
             "tokenSet": bool(tk),
+            "tokenFp": _fp(tk),
             "cookieSet": bool(self._cookie()),   # 兼容老前端字段
             "dailyActive": int((last.get("dailyActive") or 0)),
             "earnToday": int((last.get("earnToday") or 0)),
