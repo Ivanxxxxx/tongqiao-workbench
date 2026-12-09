@@ -1,19 +1,176 @@
 #!/usr/bin/env python3
-"""统侨科工作台：静态站点 + 魔搭图片生成同源代理。
-仅转发 /msapi/v1/images/generations 与 /msapi/v1/tasks/{id}，
-用于绕过浏览器对 X-ModelScope-* 自定义请求头的 CORS 限制。不保存任何 Token。
+"""统侨科工作台：静态站点 + 魔搭同源代理 + 每日魔粒自动签到。
+
+/msapi/v1/*        转发魔搭推理接口（图片生成自定义头跨域、chat 服务端 token 兜底）
+/msapi/balance     魔粒余额（服务端 Token，前端免填）
+/msapi/checkin     每日签到：用一份魔搭网页登录 Cookie 触发「登录自动发魔粒」
+                   魔粒是「带登录态访问站点自动发放」，官方没有独立领取按钮，
+                   Bearer Token 不被视为登录态，所以这里只需要 Cookie，不需要账号密码。
 """
 import os
 import sys
 import json
+import time
+import threading
+import datetime
 import urllib.request
 import urllib.error
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 UPSTREAM = "https://api-inference.modelscope.cn"
+SITE = "https://www.modelscope.cn"
+# 服务端 Token：仅从环境变量读取，绝不写进代码/提交仓库。
+# 本地运行：MODELSCOPE_TOKEN=ms-xxx python3 server.py；云端部署在平台环境变量里配置。
+SERVER_TOKEN = os.environ.get("MODELSCOPE_TOKEN", "").strip()
 ALLOW_HEADERS = (
     "Authorization", "Content-Type", "X-ModelScope-Async-Mode", "X-ModelScope-Task-Type",
 )
+
+# ---------- 每日签到状态（只落本地 data/，不进仓库、不上云同步） ----------
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.path.join(BASE_DIR, "data")
+STATE_PATH = os.path.join(DATA_DIR, "ms_state.json")
+_ck_lock = threading.Lock()
+_ck_running = False
+
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+
+def _today():
+    return datetime.datetime.now().strftime("%Y-%m-%d")
+
+
+def load_state():
+    try:
+        with open(STATE_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_state(st):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp = STATE_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, STATE_PATH)
+
+
+def _get(url, headers, timeout=25):
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace")
+    except Exception as e:
+        return 0, str(e)
+
+
+def query_balance(token):
+    if not token:
+        return None
+    code, body = _get(SITE + "/openapi/v1/magicubes/balance",
+                      {"Authorization": "Bearer " + token, "User-Agent": UA})
+    if code != 200:
+        return None
+    try:
+        d = json.loads(body).get("data") or {}
+        if isinstance(d.get("available_balance"), int):
+            return d
+    except Exception:
+        pass
+    return None
+
+
+def do_checkin(cookie, token):
+    """带网页登录 Cookie 访问站点 + 签到接口，返回结果字典。"""
+    cookie = (cookie or "").strip()
+    if not cookie:
+        return {"ok": False, "reason": "no_cookie", "msg": "还没配置魔搭登录 Cookie"}
+    h = {"Cookie": cookie, "User-Agent": UA, "Referer": SITE + "/", "Accept": "application/json"}
+
+    # 1) 先确认登录态
+    code, body = _get(SITE + "/api/v1/users/info", h)
+    logged = False
+    who = ""
+    if code == 200:
+        try:
+            d = json.loads(body).get("Data") or json.loads(body).get("data") or {}
+            logged = True
+            who = d.get("Name") or d.get("name") or d.get("UserName") or ""
+        except Exception:
+            logged = "user not logged in" not in body
+    if not logged:
+        return {"ok": False, "reason": "cookie_invalid", "msg": "Cookie 已失效，需要重新粘贴（HTTP %s）" % code}
+
+    before = query_balance(token)
+
+    # 2) 触发每日登录发放
+    code2, body2 = _get(SITE + "/api/v1/users/dailyLogin", h)
+    got = False
+    note = ""
+    try:
+        d2 = json.loads(body2)
+        note = str(d2.get("Message") or "")
+        got = bool(d2.get("Success"))
+        dd = d2.get("Data") or {}
+        if isinstance(dd, dict) and dd.get("AlreadyReceived"):
+            note = note or "今日已领过"
+    except Exception:
+        note = body2[:120]
+
+    time.sleep(2)
+    after = query_balance(token)
+    delta = None
+    if before and after:
+        delta = after.get("available_balance", 0) - before.get("available_balance", 0)
+
+    return {
+        "ok": got or (delta is not None and delta > 0),
+        "reason": "done",
+        "loginUser": who,
+        "apiSuccess": got,
+        "note": note,
+        "balanceBefore": before.get("available_balance") if before else None,
+        "balanceAfter": after.get("available_balance") if after else None,
+        "delta": delta,
+        "at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "date": _today(),
+    }
+
+
+def run_checkin(cookie, token):
+    """串行执行一次签到并写状态。"""
+    global _ck_running
+    with _ck_lock:
+        if _ck_running:
+            return {"ok": False, "reason": "busy", "msg": "签到正在执行"}
+        _ck_running = True
+    try:
+        r = do_checkin(cookie, token)
+        st = load_state()
+        st["last"] = r
+        if r.get("ok"):
+            st["lastDoneDate"] = r.get("date") or _today()
+        save_state(st)
+        return r
+    finally:
+        with _ck_lock:
+            _ck_running = False
+
+
+def maybe_daily(cookie, token):
+    """任意请求顺带触发：今天还没成功签到就跑一次（后台线程，不阻塞响应）。"""
+    if not cookie or not token:
+        return
+    st = load_state()
+    if st.get("lastDoneDate") == _today():
+        return
+    if _ck_running:
+        return
+    threading.Thread(target=run_checkin, args=(cookie, token), daemon=True).start()
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -37,7 +194,27 @@ class Handler(SimpleHTTPRequestHandler):
         p = target.split("?", 1)[0]
         return (p.startswith("/v1/images/generations")
                 or p.startswith("/v1/tasks/")
-                or p.startswith("/v1/models"))
+                or p.startswith("/v1/models")
+                or p.startswith("/v1/chat/completions"))
+
+    def _balance(self):
+        """GET /msapi/balance —— 用服务端 Token 查魔粒余额，前端免填。"""
+        if not SERVER_TOKEN:
+            return self._json(200, {"success": False, "reason": "no_server_token"})
+        req = urllib.request.Request(
+            SITE + "/openapi/v1/magicubes/balance",
+            headers={"Authorization": "Bearer " + SERVER_TOKEN, "User-Agent": "tq-workbench"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = resp.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        except Exception as e:
+            self._json(502, {"success": False, "error": str(e)})
 
     def _headers(self):
         h = {}
@@ -47,19 +224,73 @@ class Handler(SimpleHTTPRequestHandler):
                 h[k] = v
         return h
 
+    def _cookie(self):
+        st = load_state()
+        return (os.environ.get("MODELSCOPE_COOKIE", "").strip() or st.get("cookie") or "")
+
+    def _checkin_status(self):
+        st = load_state()
+        bal = query_balance(SERVER_TOKEN)
+        last = st.get("last") or {}
+        return self._json(200, {
+            "ok": True,
+            "today": _today(),
+            "doneToday": st.get("lastDoneDate") == _today(),
+            "cookieSet": bool(self._cookie()),
+            "balance": bal,
+            "last": last,
+        })
+
+    def _checkin_run(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        cookie = self._cookie()
+        if raw:
+            try:
+                j = json.loads(raw.decode("utf-8"))
+                if j.get("cookie"):
+                    cookie = str(j["cookie"]).strip()
+                    st = load_state()
+                    st["cookie"] = cookie
+                    save_state(st)
+            except Exception:
+                pass
+        r = run_checkin(cookie, SERVER_TOKEN)
+        return self._json(200, dict(r, balance=query_balance(SERVER_TOKEN), cookieSet=bool(cookie)))
+
+    def _checkin_clear(self):
+        st = load_state()
+        st.pop("cookie", None)
+        st.pop("lastDoneDate", None)
+        save_state(st)
+        return self._json(200, {"ok": True, "msg": "已清除 Cookie 与签到记录"})
+
     def _proxy(self, method):
         target = self._target()
         if target is None:
             return self._json(404, {"error": "not found"})
-        if target.split("?", 1)[0] == "/health":
+        if method == "GET":
+            maybe_daily(self._cookie(), SERVER_TOKEN)
+        p = target.split("?", 1)[0]
+        if p == "/health":
             return self._json(200, {"ok": True})
+        if p == "/balance":
+            return self._balance()
+        if p == "/checkin":
+            return self._checkin_status() if method == "GET" else self._checkin_run()
+        if p == "/checkin/clear":
+            return self._checkin_clear()
         if not self._allowed(target):
             return self._json(403, {"error": "proxy path not allowed"})
         length = int(self.headers.get("Content-Length") or 0)
         if length > 4 * 1024 * 1024:
             return self._json(413, {"error": "body too large"})
         body = self.rfile.read(length) if length else None
-        req = urllib.request.Request(UPSTREAM + target, data=body, headers=self._headers(), method=method)
+        headers = self._headers()
+        # chat 代理：客户端未带 Token 时用服务端 Token 兜底（前端免填）
+        if SERVER_TOKEN and "Authorization" not in headers and target.split("?", 1)[0].startswith("/v1/chat/completions"):
+            headers["Authorization"] = "Bearer " + SERVER_TOKEN
+        req = urllib.request.Request(UPSTREAM + target, data=body, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=180) as resp:
                 data = resp.read()
@@ -95,4 +326,10 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT") or "3000")
+    # 进程一起来就补一次今天的签到（之前休眠/重启错过的情况）
+    try:
+        st0 = load_state()
+        maybe_daily(os.environ.get("MODELSCOPE_COOKIE", "").strip() or st0.get("cookie") or "", SERVER_TOKEN)
+    except Exception:
+        pass
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
