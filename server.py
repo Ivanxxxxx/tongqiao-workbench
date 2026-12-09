@@ -19,7 +19,11 @@ import urllib.error
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 UPSTREAM = "https://api-inference.modelscope.cn"
-SITE = "https://www.modelscope.cn"
+SITE = "https://modelscope.cn"
+# 每日登录魔粒口径（与培训平台 ms_daily.py 一致，2026-11-23 实测）
+DAILY_ACTIVE = 200      # 每日登录
+ALIYUN_BIND = 50        # 绑定阿里云账号
+DAILY_TOTAL = DAILY_ACTIVE + ALIYUN_BIND
 # 服务端 Token：仅从环境变量读取，绝不写进代码/提交仓库。
 # 本地运行：MODELSCOPE_TOKEN=ms-xxx python3 server.py；云端部署在平台环境变量里配置。
 ALLOW_HEADERS = (
@@ -60,7 +64,13 @@ UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
 
 
 def _today():
-    return datetime.datetime.now().strftime("%Y-%m-%d")
+    """北京时间的今天。云端沙箱可能是 UTC，必须显式取东八区，否则跨日会错一天。"""
+    try:
+        from datetime import datetime as _dt
+        from zoneinfo import ZoneInfo
+        return _dt.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
+    except Exception:
+        return datetime.datetime.now().strftime("%Y-%m-%d")
 
 
 def load_state():
@@ -133,71 +143,132 @@ def normalize_cookie(raw):
     return s
 
 
-def do_checkin(cookie, token):
-    """带网页登录 Cookie 访问站点 + 签到接口，返回结果字典。"""
-    cookie = normalize_cookie(cookie)
-    if not cookie:
-        return {"ok": False, "reason": "no_cookie", "msg": "还没配置魔搭登录 Cookie"}
-    h = {"Cookie": cookie, "User-Agent": UA, "Referer": SITE + "/", "Accept": "application/json"}
+def _sess_get(path, token, accept="application/json", timeout=20):
+    """把 ms- 令牌当网页会话票用：魔搭网页认的就是 Cookie: m_session_id=<令牌>。
+    这是培训平台 ms_daily.py 实测通过的机制，不需要浏览器 Cookie。"""
+    h = {"Cookie": "m_session_id=" + (token or "").strip(),
+         "User-Agent": UA, "Referer": SITE + "/", "Accept": accept}
+    return _get(SITE + path, h, timeout=timeout)
 
-    # 1) 先确认登录态（users/info 能读到用户信息即视为 Cookie 有效）
-    code, body = _get(SITE + "/api/v1/users/info", h)
-    logged = False
-    who = ""
-    if code == 200:
+
+def today_earn(token):
+    """当日（北京时间）EARN 明细，按 rule_key 分类；失败返回 error。"""
+    recs, page = [], 1
+    while page <= 10:
+        code, body = _sess_get(
+            "/openapi/v1/magicubes/transactions?page=%d&page_size=50" % page, token)
+        if code != 200:
+            return {"error": "账单接口 HTTP %s" % code, "total": 0,
+                    "daily_active": 0, "aliyun": 0, "other": 0, "ymd": _today()}
         try:
-            d = json.loads(body)
-            data = d.get("Data") or d.get("data") or {}
-            if data or d.get("Success"):
-                logged = True
-                who = (data.get("user_name") or data.get("user_nickname")
-                       or data.get("name") or "")
+            d = json.loads(body).get("data") or {}
         except Exception:
-            logged = False
-    if not logged:
-        snippet = " ".join((body or "").split())[:150]
-        return {"ok": False, "reason": "cookie_invalid",
-                "msg": "登录态无效（HTTP %s）%s" % (code, snippet)}
+            break
+        batch = d.get("records") or []
+        recs += batch
+        total = int(d.get("total") or 0)
+        if not batch or len(recs) >= total:
+            break
+        page += 1
+    ymd = _today()
+    out = {"daily_active": 0, "aliyun": 0, "other": 0, "total": 0, "ymd": ymd}
+    for r in recs:
+        if (r.get("gmt_created") or "")[:10] != ymd:
+            continue
+        if (r.get("type") or "") != "EARN":
+            continue
+        amt = int(r.get("total_amount") or 0)
+        k = r.get("rule_key") or ""
+        if k == "daily_active":
+            out["daily_active"] += amt
+        elif k == "aliyun_bindlogin":
+            out["aliyun"] += amt
+        else:
+            out["other"] += amt
+    out["total"] = out["daily_active"] + out["aliyun"] + out["other"]
+    return out
+
+
+def _touch_page(path, token):
+    """兜底：像真人一样把魔粒页打开一次（只取 HTML，不执行 JS）。失败一律忽略。"""
+    try:
+        req = urllib.request.Request(SITE + path, headers={
+            "Cookie": "m_session_id=" + (token or ""),
+            "User-Agent": UA, "Accept": "text/html,application/xhtml+xml"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            r.read(2048)
+        return True
+    except Exception:
+        return False
+
+
+def do_checkin(token, cookie=""):
+    """每日登录一次（幂等）→ 核对当日到账 → 返回余额与明细。
+
+    机制：GET /api/v1/users/login/info，带 Cookie: m_session_id=<ms-令牌>，
+    平台据此判定「今天登录过」，发放 daily_active(200) + aliyun_bindlogin(50)。
+    同一天重复调用不重复发、也不报错（幂等）。
+    """
+    token = (token or "").strip()
+    if not token:
+        return {"ok": False, "reason": "no_token",
+                "msg": "签到需要魔搭 Token（ms- 开头），当前没拿到"}
+    cookie = normalize_cookie(cookie)
+
+    # ① 这一枪就是「今天的登录」
+    code, body = _sess_get("/api/v1/users/login/info", token)
+    if code != 200:
+        msg = "魔搭登录接口 HTTP %s" % code
+        if code in (401, 403):
+            msg = "Token 失效或无权限（HTTP %s），请重新生成 Access Token" % code
+        return {"ok": False, "reason": "token_invalid", "msg": msg,
+                "upstreamCode": str(code), "date": _today()}
+    who = ""
+    try:
+        d0 = (json.loads(body) or {}).get("Data") or {}
+        who = d0.get("NickName") or d0.get("Name") or d0.get("UserName") or ""
+    except Exception:
+        pass
 
     before = query_balance(token)
+    earn = today_earn(token)
+    earned = int(earn.get("total") or 0)
 
-    # 2) 触发每日登录发放
-    code2, body2 = _get(SITE + "/api/v1/users/dailyLogin", h)
-    got = False
-    note = ""
-    upstream = ""
-    try:
-        d2 = json.loads(body2)
-        note = str(d2.get("Message") or "")
-        upstream = str(d2.get("Code") or "")
-        got = bool(d2.get("Success"))
-        dd = d2.get("Data") or {}
-        if isinstance(dd, dict) and dd.get("AlreadyReceived"):
-            note = note or "今日已领过"
-    except Exception:
-        note = " ".join((body2 or "").split())[:120]
+    # ② 只打登录接口没到账时，把魔粒页也真打开一次，再核对一遍
+    if earned < DAILY_TOTAL and not earn.get("error"):
+        _touch_page("/magicube/usage", token)
+        time.sleep(1)
+        earn2 = today_earn(token)
+        if int(earn2.get("total") or 0) > earned:
+            earn, earned = earn2, int(earn2.get("total") or 0)
 
-    time.sleep(2)
+    time.sleep(1)
     after = query_balance(token)
     delta = None
     if before and after:
         delta = after.get("available_balance", 0) - before.get("available_balance", 0)
 
-    ok = got or (delta is not None and delta > 0)
+    da = int(earn.get("daily_active") or 0)
+    ok = da >= DAILY_ACTIVE
     msg = ""
     if not ok:
-        if code2 != 200:
-            msg = "登录态有效，但签到接口拒绝：HTTP %s｜%s" % (code2, note or upstream)
+        if earn.get("error"):
+            msg = "已登录，但账单查不到：%s" % earn["error"]
         else:
-            msg = "登录态有效，签到接口未返回成功：%s" % (note or "未知原因")
+            msg = "已登录，但今日每日登录只到账 %d/%d 魔粒" % (da, DAILY_ACTIVE)
     return {
         "ok": ok,
-        "reason": "done" if ok else "checkin_rejected",
+        "reason": "done" if ok else "checkin_incomplete",
         "loginUser": who,
-        "apiSuccess": got,
-        "note": note,
-        "upstreamCode": upstream,
+        "apiSuccess": ok,
+        "note": "",
         "msg": msg,
+        "earn": earn,
+        "earnToday": earned,
+        "dailyActive": da,
+        "aliyun": int(earn.get("aliyun") or 0),
+        "other": int(earn.get("other") or 0),
+        "cookieUsed": bool(cookie),
         "balanceBefore": before.get("available_balance") if before else None,
         "balanceAfter": after.get("available_balance") if after else None,
         "delta": delta,
@@ -206,7 +277,7 @@ def do_checkin(cookie, token):
     }
 
 
-def run_checkin(cookie, token):
+def run_checkin(token, cookie=""):
     """串行执行一次签到并写状态。"""
     global _ck_running
     with _ck_lock:
@@ -214,7 +285,7 @@ def run_checkin(cookie, token):
             return {"ok": False, "reason": "busy", "msg": "签到正在执行"}
         _ck_running = True
     try:
-        r = do_checkin(cookie, token)
+        r = do_checkin(token, cookie)
         st = load_state()
         st["last"] = r
         if r.get("ok"):
@@ -226,16 +297,15 @@ def run_checkin(cookie, token):
             _ck_running = False
 
 
-def maybe_daily(cookie, token):
+def maybe_daily(token, cookie=""):
     """任意请求顺带触发：今天还没成功签到就跑一次（后台线程，不阻塞响应）。"""
-    if not cookie or not token:
+    if not token:
         return
     st = load_state()
     if st.get("lastDoneDate") == _today():
         return
     if _ck_running:
         return
-    # 上次失败则 30 分钟内不重试，避免每次打开页面都打空接口
     last = st.get("last") or {}
     if last and not last.get("ok"):
         try:
@@ -244,7 +314,8 @@ def maybe_daily(cookie, token):
                 return
         except Exception:
             pass
-    threading.Thread(target=run_checkin, args=(cookie, token), daemon=True).start()
+    threading.Thread(target=run_checkin, args=(token, cookie), daemon=True).start()
+
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -315,13 +386,19 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _checkin_status(self):
         st = load_state()
-        bal = query_balance(self._req_token())
+        tk = self._req_token()
+        # 打开 AI 页就顺带补签（后台线程，不阻塞这个响应）
+        maybe_daily(tk, self._cookie())
+        bal = query_balance(tk)
         last = st.get("last") or {}
         return self._json(200, {
             "ok": True,
             "today": _today(),
             "doneToday": st.get("lastDoneDate") == _today(),
-            "cookieSet": bool(self._cookie()),
+            "tokenSet": bool(tk),
+            "cookieSet": bool(self._cookie()),   # 兼容老前端字段
+            "dailyActive": int((last.get("dailyActive") or 0)),
+            "earnToday": int((last.get("earnToday") or 0)),
             "balance": bal,
             "last": last,
         })
@@ -340,8 +417,9 @@ class Handler(SimpleHTTPRequestHandler):
                     save_state(st)
             except Exception:
                 pass
-        r = run_checkin(cookie, self._req_token())
-        return self._json(200, dict(r, balance=query_balance(self._req_token()), cookieSet=bool(cookie)))
+        tk = self._req_token()
+        r = run_checkin(tk, cookie)
+        return self._json(200, dict(r, balance=query_balance(tk), tokenSet=bool(tk)))
 
     def _checkin_clear(self):
         st = load_state()
@@ -357,7 +435,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(404, {"error": "not found"})
         if method == "GET":
             _tok = self._req_token()  # 顺便记住本次请求的 Token，供后台签到用
-            maybe_daily(self._cookie(), _tok or server_token())
+            maybe_daily(_tok or server_token(), self._cookie())
         p = target.split("?", 1)[0]
         if p == "/health":
             return self._json(200, {"ok": True})
@@ -427,7 +505,7 @@ if __name__ == "__main__":
     # 进程一起来就补一次今天的签到（之前休眠/重启错过的情况）
     try:
         st0 = load_state()
-        maybe_daily(normalize_cookie(os.environ.get("MODELSCOPE_COOKIE", "")) or st0.get("cookie") or "", server_token())
+        maybe_daily(server_token(), normalize_cookie(os.environ.get("MODELSCOPE_COOKIE", "")) or st0.get("cookie") or "")
     except Exception:
         pass
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
