@@ -1,5 +1,7 @@
-/* 统侨科工作台 · 格式转换工具 v10
+/* 统侨科工作台 · 格式转换工具 v11
  * PDF ⇄ Word / PPT / 图片，纯浏览器本地处理，文件不上传、不联网。
+ * v11：Word→PDF 增「文字版（浏览器原生打印，可搜索）」与「图片版（直接下载，按元素分页）」；
+ *      PDF→PPT 增「可编辑内容版（文字框+图片按原页位置）」与「页面图片版（1:1 原样）」。
  * 依赖（本地 vendor/pdf）：pdf.js、jsPDF、docx、mammoth、pptxgenjs、html2canvas、JSZip。
  */
 (function () {
@@ -7,8 +9,8 @@
   var MODES = [
     { id: 'pdf2word', name: 'PDF → Word（可编辑）', desc: '文字可改、照片保留、自动还原双栏顺序；底色图标不带入', icon: 'W', accept: '.pdf', multi: false, out: 'docx' },
     { id: 'pdf2wordimage', name: 'PDF → Word（图片版）', desc: '每页做成图片，版面 1:1 原样，但文字不能编辑', icon: 'I', accept: '.pdf', multi: false, out: 'docx' },
-    { id: 'word2pdf', name: 'Word → PDF', desc: 'DOCX 转 PDF，保留标题、列表、表格与图片', icon: 'P', accept: '.docx', multi: false, out: 'pdf' },
-    { id: 'pdf2ppt', name: 'PDF → PPT', desc: '每页 PDF 转一页幻灯片，直接汇报用', icon: 'S', accept: '.pdf', multi: false, out: 'pptx' },
+    { id: 'word2pdf', name: 'Word → PDF', desc: '标题表格图片都在；文字版可搜索，图片版直接下载', icon: 'P', accept: '.docx', multi: false, out: 'pdf' },
+    { id: 'pdf2ppt', name: 'PDF → PPT', desc: '默认可编辑文字与图片；也可选页面图片版原样呈现', icon: 'S', accept: '.pdf', multi: false, out: 'pptx' },
     { id: 'pdf2img', name: 'PDF → 图片', desc: '逐页导出 PNG，多页打包 ZIP', icon: 'I', accept: '.pdf', multi: false, out: 'zip' },
     { id: 'img2pdf', name: '图片 → PDF', desc: '多张图片按顺序合成一个 PDF', icon: 'M', accept: 'image/*', multi: true, out: 'pdf' }
   ];
@@ -63,6 +65,8 @@
       '<div class="cv-drop" id="cvDrop"><div class="cv-drop-ico">＋</div><div class="cv-drop-t">点这里选择文件，或把文件拖进来</div><div class="cv-drop-s" id="cvAccept"></div></div>' +
       '<div class="cv-files" id="cvFiles"></div>' +
       '<div class="cv-opts">' +
+        '<label class="cv-opt" id="cvWordModeBox" style="display:none"><span>生成方式</span><select id="cvWordMode"><option value="print">文字版（可搜索，推荐）</option><option value="image">图片版（直接下载）</option></select></label>' +
+        '<label class="cv-opt" id="cvPptModeBox" style="display:none"><span>幻灯片方式</span><select id="cvPptMode"><option value="editable">可编辑内容版（推荐）</option><option value="image">页面图片版（1:1 原样）</option></select></label>' +
         '<label class="cv-opt"><span>清晰度</span><select id="cvScale"><option value="1.4">标准（快）</option><option value="1.8" selected>清晰（推荐）</option><option value="2.4">高清（慢）</option></select></label>' +
         '<label class="cv-opt"><span>输出文件名</span><input id="cvName" placeholder="留空自动命名"></label>' +
       '</div>' +
@@ -81,6 +85,16 @@
     });
     $('#cvGo').onclick = convert;
     $('#cvReset').onclick = function () { if (busy) return; picked = []; updateMeta(); progress(0); status('已清空'); $('#cvResult').innerHTML = ''; };
+    $('#cvWordMode').onchange = function () {
+      status(this.value === 'image'
+        ? '图片版：按元素重新分页后直接下载 PDF，文字不可搜索'
+        : '文字版：打开浏览器打印窗口，目标选「另存为 PDF」，文字可搜索');
+    };
+    $('#cvPptMode').onchange = function () {
+      status(this.value === 'image'
+        ? '页面图片版：每页 PDF 原样铺满一页幻灯片，文字不可编辑'
+        : '可编辑内容版：按原页位置还原文字框与图片，文字可直接修改');
+    };
     var drop = $('#cvDrop');
     drop.onclick = function () { pick(); };
     drop.ondragover = function (e) { e.preventDefault(); drop.classList.add('over'); };
@@ -97,6 +111,9 @@
     $('#cvTitle').textContent = mode.name;
     $('#cvHint').textContent = mode.desc;
     $('#cvAccept').textContent = '支持：' + mode.accept + (mode.multi ? '（可多选，按顺序合并）' : '（单次一个文件）');
+    var wb = $('#cvWordModeBox'), pb = $('#cvPptModeBox');
+    if (wb) wb.style.display = mode.id === 'word2pdf' ? '' : 'none';
+    if (pb) pb.style.display = mode.id === 'pdf2ppt' ? '' : 'none';
     var box = $('#cvFiles');
     box.innerHTML = picked.length ? '<div class="cv-filelist">' + picked.map(function (f, i) {
       return '<span class="cv-file">' + esc(f.name) + '<button data-rm="' + i + '" title="移除">×</button></span>';
@@ -143,6 +160,13 @@
       img2pdf: imagesToPdf
     }[mode.id];
     fn().then(function (r) {
+      if (r.printed) {
+        progress(100);
+        status(r.note || '已打开打印窗口，请在目标里选「另存为 PDF」');
+        $('#cvResult').innerHTML = '<div class="cv-done">✓ 已打开浏览器打印窗口　<span>目标选「另存为 PDF」即可保存；文字可搜索，标题、表格、图片与分页由浏览器原生排版。</span></div>';
+        toast('已打开打印窗口');
+        return;
+      }
       finish(r.blob, r.ext, r.name);
       if (r.note) status('转换完成：' + r.note);
     }).catch(function (err) {
@@ -479,41 +503,224 @@
     });
   }
 
-  // Word(DOCX) → PDF：mammoth 转 HTML → html2canvas 截图 → jsPDF 分页
+  // Word(DOCX) → PDF
+  // 文字版：mammoth 解析成语义 HTML，交给浏览器原生打印排版。
+  //   优点：文字可搜索/可复制、分页不断行、标题/列表/表格/图片最自然。
+  //   操作：在弹出的打印窗口里把目标选成「另存为 PDF」。
+  // 图片版：仍直接下载，但按 HTML 元素重新分页，不再把整篇文档截成长图再切。
+  var TQ_PRINT_CSS = [
+    '@page{size:A4;margin:18mm 16mm;}',
+    'html,body{margin:0;padding:0;}',
+    'body{font:12pt/1.65 "Microsoft YaHei","PingFang SC",SimSun,serif;color:#111;background:#fff;}',
+    'h1,h2,h3,h4{page-break-after:avoid;break-after:avoid;color:#111;line-height:1.35;margin:1.1em 0 .55em;}',
+    'h1{font-size:22pt}h2{font-size:18pt}h3{font-size:15pt}h4{font-size:13pt}',
+    'p,li,blockquote{orphans:3;widows:3;margin:.35em 0;}',
+    'ul,ol{padding-left:1.7em;}li{page-break-inside:avoid;break-inside:avoid;}',
+    'table{width:100%;border-collapse:collapse;page-break-inside:auto;}',
+    'tr,td,th{page-break-inside:avoid;break-inside:avoid;}',
+    'td,th{border:1px solid #bbb;padding:5px 7px;vertical-align:top;}',
+    'img{max-width:100%;max-height:9in;height:auto;}',
+    'a{color:#111;text-decoration:none;}',
+    'blockquote{border-left:3px solid #ccc;padding-left:12px;color:#444;}'
+  ].join('');
+  function waitImages(root) {
+    var imgs = Array.prototype.slice.call(root.querySelectorAll('img'));
+    return Promise.all(imgs.map(function (img) {
+      if (img.complete) return Promise.resolve();
+      return new Promise(function (res) { img.onload = img.onerror = res; });
+    }));
+  }
   function wordToPdf() {
+    var sel = $('#cvWordMode');
+    return (sel && sel.value === 'image') ? wordToPdfImage(parseFloat($('#cvScale').value) || 1.8) : wordToPdfPrint();
+  }
+  function wordToPdfPrint() {
+    var mm = window.mammoth;
+    if (!mm) throw new Error('Word 解析库未加载，请刷新页面重试');
+    status('正在解析 Word 内容…'); progress(10);
+    return bufOf(picked[0]).then(function (buf) { return mm.convertToHtml({ arrayBuffer: buf }); }).then(function (r) {
+      var html = r.value || '<p>（文档无内容）</p>';
+      var frame = document.getElementById('tq-print-frame');
+      if (!frame) {
+        frame = document.createElement('iframe');
+        frame.id = 'tq-print-frame';
+        frame.title = '打印预览';
+        frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;opacity:0;pointer-events:none;';
+        document.body.appendChild(frame);
+      }
+      var d = frame.contentDocument || (frame.contentWindow && frame.contentWindow.document);
+      if (!d) throw new Error('无法打开打印预览，请允许弹出窗口后重试');
+      var printHtml = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(baseName(picked[0].name)) + '.pdf</title><style>' + TQ_PRINT_CSS + '</style></head><body>' + html +
+        '<script>(function(){var p=window.parent;if(p&&typeof p.__TQ_PRINT_HOOK==="function"){p.__TQ_PRINT_HOOK(document.body.innerText);}else{window.focus();window.print();}})();<\/script></body></html>';
+      d.open(); d.write(printHtml); d.close();
+      return {
+        printed: true,
+        note: '已打开浏览器打印窗口：目标选「另存为 PDF」即可得到文字可搜索版；标题、表格、图片与分页由浏览器原生排版'
+      };
+    });
+  }
+  function wordToPdfImage(scale) {
     var mm = window.mammoth;
     if (!mm || !window.html2canvas || !window.jspdf) throw new Error('Word 解析或 PDF 生成库未加载');
+    status('正在解析 Word 内容…'); progress(8);
     return bufOf(picked[0]).then(function (buf) { return mm.convertToHtml({ arrayBuffer: buf }); }).then(function (r) {
       var holder = document.createElement('div');
-      holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;background:#fff;color:#222;font:14px/1.7 "Microsoft YaHei",sans-serif;padding:48px 56px;z-index:-1;';
+      holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;box-sizing:border-box;background:#fff;color:#111;font:14px/1.7 "Microsoft YaHei",SimSun,sans-serif;padding:56px;z-index:-1;';
       holder.innerHTML = r.value || '<p>（文档无内容）</p>';
       document.body.appendChild(holder);
-      return window.html2canvas(holder, { scale: 1.6, backgroundColor: '#ffffff', useCORS: true }).then(function (cv) {
-        document.body.removeChild(holder);
+      function clean() { if (holder.parentNode) holder.parentNode.removeChild(holder); pageEls.forEach(function (el) { if (el.parentNode) el.parentNode.removeChild(el); }); }
+      var pageEls = [];
+      return waitImages(holder).then(function () {
+        var contentH = 1123 - 56 * 2, pages = [], cur = null;
+        function makePage() {
+          var el = document.createElement('div'), inner = document.createElement('div');
+          el.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;height:1123px;box-sizing:border-box;background:#fff;padding:56px;overflow:hidden;';
+          inner.style.cssText = 'height:' + contentH + 'px;overflow:hidden;';
+          el.appendChild(inner); pageEls.push(el);
+          return { el: el, content: inner };
+        }
+        Array.prototype.slice.call(holder.children).forEach(function (el) {
+          if (!cur) cur = makePage();
+          var clone = el.cloneNode(true);
+          if (clone.tagName === 'IMG') { clone.style.maxWidth = '100%'; clone.style.height = 'auto'; }
+          cur.content.appendChild(clone);
+          if (cur.content.scrollHeight > contentH && cur.content.children.length > 1) {
+            cur.content.removeChild(clone);
+            cur = makePage(); cur.content.appendChild(clone);
+          }
+        });
+        if (!pageEls.length) pageEls.push(makePage().el);
+        pageEls.forEach(function (el) { document.body.appendChild(el); });
+        return Promise.all(pageEls.map(function (el, i) {
+          status('正在排版第 ' + (i + 1) + ' / ' + pageEls.length + ' 页');
+          progress(12 + Math.round((i + 1) / pageEls.length * 60));
+          return window.html2canvas(el, { scale: scale, backgroundColor: '#ffffff', useCORS: true });
+        }));
+      }).then(function (cvs) {
         status('正在生成 PDF…'); progress(80);
         var pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
         var pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight();
-        var img = cv.toDataURL('image/jpeg', 0.94), iw = pw - 40, ih = cv.height * iw / cv.width;
-        var pageH = ph - 40, offset = 0, first = true;
-        while (offset < ih) {
-          if (!first) pdf.addPage();
-          pdf.addImage(img, 'JPEG', 20, 20 - offset, iw, ih, undefined, 'FAST');
-          offset += pageH; first = false;
-          if (ih <= pageH) break;
-        }
-        return { blob: pdf.output('blob'), ext: 'pdf' };
-      }).catch(function (e) { document.body.removeChild(holder); throw e; });
+        cvs.forEach(function (cv, i) {
+          if (i) pdf.addPage();
+          pdf.addImage(cv.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, pw, ph, undefined, 'FAST');
+          pdf.setFontSize(9); pdf.setTextColor(150); pdf.text(String(i + 1), pw - 24, ph - 16);
+        });
+        clean();
+        return { blob: pdf.output('blob'), ext: 'pdf', note: '图片版按元素重新分页后直接下载；要文字可搜索请改用文字版' };
+      }).catch(function (e) { clean(); throw e; });
     });
   }
 
-  // PDF → PPT（每页一张图）
+  // PDF → PPT
+  // 可编辑内容版：按原页坐标还原文字框与位图，文字在 PPT 里可直接改。
+  // 页面图片版：每页整页渲染成图片铺满幻灯片，完全保留原样但文字不可编辑。
   function pdfToPpt(scale) {
+    var sel = $('#cvPptMode');
+    return (sel && sel.value === 'image') ? pdfToPptImage(scale) : pdfToPptEditable(scale);
+  }
+  function abToDataUrl(ab, type) {
+    var bytes = new Uint8Array(ab || []), parts = [], chunk = 0x8000;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      parts.push(String.fromCharCode.apply(null, Array.prototype.slice.call(bytes.subarray(i, i + chunk))));
+    }
+    return 'data:' + (type || 'image/png') + ';base64,' + btoa(parts.join(''));
+  }
+  function pdfToPptEditable(scale) {
     var L = ensurePdfjs(), P = window.PptxGenJS;
     if (!P) throw new Error('PPT 生成库未加载');
+    status('正在读取 PDF 文字与图片…'); progress(6);
     return bufOf(picked[0]).then(function (buf) { return L.getDocument({ data: buf }).promise; }).then(function (pdf) {
+      return pdf.getPage(1).then(function (p) {
+        var vp = p.getViewport({ scale: 1 });
+        return { pdf: pdf, first: { w: vp.width, h: vp.height } };
+      });
+    }).then(function (info) {
+      var pdf = info.pdf, slideW = 10, slideH = slideW * info.first.h / info.first.w;
+      if (!isFinite(slideH) || slideH <= 0) { slideW = 13.333; slideH = 7.5; }
+      slideH = Math.round(slideH * 100) / 100;
+      var pptx = new P();
+      pptx.defineLayout({ name: 'PDF_PAGE', width: slideW, height: slideH });
+      pptx.layout = 'PDF_PAGE';
       var jobs = [];
+      for (var i = 1; i <= pdf.numPages; i++) {
+        (function (idx) {
+          jobs.push(pdf.getPage(idx).then(function (page) {
+            var vp = page.getViewport({ scale: 1 });
+            return Promise.all([page.getTextContent(), extractImages(page)]).then(function (r) {
+              var k = Math.min(slideW / vp.width, slideH / vp.height);
+              progress(8 + Math.round(idx / pdf.numPages * 55));
+              status('正在读取第 ' + idx + ' / ' + pdf.numPages + ' 页');
+              return {
+                k: k, ox: (slideW - vp.width * k) / 2, oy: (slideH - vp.height * k) / 2,
+                pageH: vp.height, images: r[1] || [],
+                lines: pdfTextLines(r[0].items || [], vp.width, vp.height)
+              };
+            });
+          }));
+        })(i);
+      }
+      // 先把每页数据读完，再按顺序建幻灯片，避免页面乱序
+      return Promise.all(jobs).then(function (pages) {
+        var totalChars = 0, totalImages = 0;
+        pages.forEach(function (pg, pi) {
+          var slide = pptx.addSlide();
+          slide.background = { color: 'FFFFFF' };
+          // 先放图片，再放文字，保证文字不被照片盖住
+          pg.images.forEach(function (img) {
+            var iw = Math.min(2.4, Math.max(0.4, img.w / 96));
+            var ih = iw * img.h / img.w;
+            var px = pg.ox + (Number(img.x) || 0) * pg.k;
+            var py = pg.oy + (pg.pageH - (Number(img.y) || 0)) * pg.k - ih;
+            slide.addImage({
+              data: abToDataUrl(img.data, 'image/png'),
+              x: Math.max(0, Math.min(slideW - 0.1, px)), y: Math.max(0, Math.min(slideH - 0.1, py)),
+              w: Math.min(iw, slideW), h: Math.min(ih, slideH)
+            });
+          });
+          pg.lines.forEach(function (ln) {
+            totalChars += ln.text.length;
+            var pt = Math.max(7, Math.min(54, Math.round(ln.fs * pg.k * 72 * 10) / 10));
+            var h = Math.max(0.2, pt * 1.45 / 72);
+            var x = pg.ox + ln.x0 * pg.k;
+            var y = pg.oy + (pg.pageH - ln.y) * pg.k - h * 0.88;
+            var w = Math.max(0.45, ((ln.x1 || ln.x0) - ln.x0) * pg.k + 0.2);
+            slide.addText(ln.text, {
+              x: Math.max(0, x), y: Math.max(0, y),
+              w: Math.min(w, slideW), h: h,
+              fontSize: pt, fontFace: 'Microsoft YaHei', bold: !!ln.bold, color: '1A1A1A',
+              align: ln.align === 'center' ? 'center' : (ln.align === 'right' ? 'right' : 'left'),
+              margin: 0, breakLine: false, fit: 'shrink', valign: 'mid'
+            });
+          });
+          totalImages += pg.images.length;
+          progress(65 + Math.round((pi + 1) / pages.length * 12));
+        });
+        return { pptx: pptx, chars: totalChars, images: totalImages, pages: pdf.numPages };
+      });
+    }).then(function (r) {
+      if (!r.chars) {
+        status('PDF 没有文字层，已自动改用页面图片版…');
+        return pdfToPptImage(scale).then(function (x) {
+          x.note = '原 PDF 没有文字层，已自动按页面图片版生成；文字不可编辑，需要编辑请先 OCR';
+          return x;
+        });
+      }
+      status('正在生成 PPT…'); progress(80);
+      return r.pptx.write({ outputType: 'blob' }).then(function (blob) {
+        return {
+          blob: blob, ext: 'pptx',
+          note: '已还原 ' + r.pages + ' 页文字框' + (r.images ? '与 ' + r.images + ' 张图片' : '') + '，文字可直接修改；矢量底色/图标不作为可编辑对象'
+        };
+      });
+    });
+  }
+  function pdfToPptImage(scale) {
+    var L = ensurePdfjs(), P = window.PptxGenJS;
+    if (!P) throw new Error('PPT 生成库未加载');
+    status('正在逐页渲染…'); progress(6);
+    return bufOf(picked[0]).then(function (buf) { return L.getDocument({ data: buf }).promise; }).then(function (pdf) {
+      var jobs = [], done = 0;
       for (var i = 1; i <= pdf.numPages; i++) jobs.push(pdf.getPage(i));
-      var done = 0;
       return Promise.all(jobs.map(function (j) { return j.then(function (page) {
         done++; progress(5 + Math.round(done / jobs.length * 60)); status('正在处理第 ' + done + ' / ' + jobs.length + ' 页');
         return renderPage(page, scale);
@@ -524,11 +731,14 @@
         pptx.layout = 'PAGE';
         cvs.forEach(function (cv) {
           var s = pptx.addSlide();
+          s.background = { color: 'FFFFFF' };
           var ratio = cv.width / cv.height, w = 13.333, h = w / ratio;
           if (h > 7.5) { h = 7.5; w = h * ratio; }
           s.addImage({ data: canvasData(cv, 0.94), x: (13.333 - w) / 2, y: (7.5 - h) / 2, w: w, h: h });
         });
-        return pptx.write({ outputType: 'blob' }).then(function (blob) { return { blob: blob, ext: 'pptx' }; });
+        return pptx.write({ outputType: 'blob' }).then(function (blob) {
+          return { blob: blob, ext: 'pptx', note: '页面图片版每页是图片，文字不可编辑；要改文字请用可编辑内容版' };
+        });
       });
     });
   }
