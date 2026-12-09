@@ -279,6 +279,7 @@ class Handler(SimpleHTTPRequestHandler):
         st = load_state()
         st.pop("cookie", None)
         st.pop("lastDoneDate", None)
+        st.pop("last", None)
         save_state(st)
         return self._json(200, {"ok": True, "msg": "已清除 Cookie 与签到记录"})
 
