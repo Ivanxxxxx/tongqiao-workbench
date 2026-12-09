@@ -8,6 +8,7 @@
                    Bearer Token 不被视为登录态，所以这里只需要 Cookie，不需要账号密码。
 """
 import os
+import re
 import sys
 import json
 import time
@@ -105,26 +106,58 @@ def query_balance(token):
     return None
 
 
+def normalize_cookie(raw):
+    """把用户粘贴的内容整理成合法 Cookie 头。
+
+    支持的粘贴形态：
+      1. 整串           cna=x; m_session_id=y   -> 原样使用
+      2. 只有值         1f95874e-231e-...       -> 补成 m_session_id=值
+      3. 带 Cookie: 前缀 Cookie: a=b; c=d       -> 去掉前缀
+      4. 冒号写法       m_session_id:1f95...    -> 改成 =
+      5. 多行复制                                 -> 合并成 ; 分隔
+    """
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    s = re.sub(r"(?i)^\s*cookie\s*:\s*", "", s)
+    s = s.strip().strip('"').strip("'").strip()
+    s = re.sub(r"[\r\n]+", "; ", s)
+    if ";" not in s and "=" not in s and re.match(r"^[A-Za-z_][\w.-]*\s*:\s*\S+$", s):
+        s = re.sub(r"\s*:\s*", "=", s, count=1)
+    s = re.sub(r";[\s;]+", ";", s).strip().strip(";").strip()
+    if not s:
+        return ""
+    if "=" not in s:
+        # 只粘贴了值：魔搭登录态的核心 cookie 名就是 m_session_id
+        return "m_session_id=" + s
+    return s
+
+
 def do_checkin(cookie, token):
     """带网页登录 Cookie 访问站点 + 签到接口，返回结果字典。"""
-    cookie = (cookie or "").strip()
+    cookie = normalize_cookie(cookie)
     if not cookie:
         return {"ok": False, "reason": "no_cookie", "msg": "还没配置魔搭登录 Cookie"}
     h = {"Cookie": cookie, "User-Agent": UA, "Referer": SITE + "/", "Accept": "application/json"}
 
-    # 1) 先确认登录态
+    # 1) 先确认登录态（users/info 能读到用户信息即视为 Cookie 有效）
     code, body = _get(SITE + "/api/v1/users/info", h)
     logged = False
     who = ""
     if code == 200:
         try:
-            d = json.loads(body).get("Data") or json.loads(body).get("data") or {}
-            logged = True
-            who = d.get("Name") or d.get("name") or d.get("UserName") or ""
+            d = json.loads(body)
+            data = d.get("Data") or d.get("data") or {}
+            if data or d.get("Success"):
+                logged = True
+                who = (data.get("user_name") or data.get("user_nickname")
+                       or data.get("name") or "")
         except Exception:
-            logged = "user not logged in" not in body
+            logged = False
     if not logged:
-        return {"ok": False, "reason": "cookie_invalid", "msg": "Cookie 已失效，需要重新粘贴（HTTP %s）" % code}
+        snippet = " ".join((body or "").split())[:150]
+        return {"ok": False, "reason": "cookie_invalid",
+                "msg": "登录态无效（HTTP %s）%s" % (code, snippet)}
 
     before = query_balance(token)
 
@@ -132,15 +165,17 @@ def do_checkin(cookie, token):
     code2, body2 = _get(SITE + "/api/v1/users/dailyLogin", h)
     got = False
     note = ""
+    upstream = ""
     try:
         d2 = json.loads(body2)
         note = str(d2.get("Message") or "")
+        upstream = str(d2.get("Code") or "")
         got = bool(d2.get("Success"))
         dd = d2.get("Data") or {}
         if isinstance(dd, dict) and dd.get("AlreadyReceived"):
             note = note or "今日已领过"
     except Exception:
-        note = body2[:120]
+        note = " ".join((body2 or "").split())[:120]
 
     time.sleep(2)
     after = query_balance(token)
@@ -148,12 +183,21 @@ def do_checkin(cookie, token):
     if before and after:
         delta = after.get("available_balance", 0) - before.get("available_balance", 0)
 
+    ok = got or (delta is not None and delta > 0)
+    msg = ""
+    if not ok:
+        if code2 != 200:
+            msg = "登录态有效，但签到接口拒绝：HTTP %s｜%s" % (code2, note or upstream)
+        else:
+            msg = "登录态有效，签到接口未返回成功：%s" % (note or "未知原因")
     return {
-        "ok": got or (delta is not None and delta > 0),
-        "reason": "done",
+        "ok": ok,
+        "reason": "done" if ok else "checkin_rejected",
         "loginUser": who,
         "apiSuccess": got,
         "note": note,
+        "upstreamCode": upstream,
+        "msg": msg,
         "balanceBefore": before.get("available_balance") if before else None,
         "balanceAfter": after.get("available_balance") if after else None,
         "delta": delta,
@@ -191,6 +235,15 @@ def maybe_daily(cookie, token):
         return
     if _ck_running:
         return
+    # 上次失败则 30 分钟内不重试，避免每次打开页面都打空接口
+    last = st.get("last") or {}
+    if last and not last.get("ok"):
+        try:
+            t0 = datetime.datetime.strptime(last.get("at", ""), "%Y-%m-%d %H:%M:%S")
+            if (datetime.datetime.now() - t0).total_seconds() < 1800:
+                return
+        except Exception:
+            pass
     threading.Thread(target=run_checkin, args=(cookie, token), daemon=True).start()
 
 class Handler(SimpleHTTPRequestHandler):
@@ -257,7 +310,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _cookie(self):
         st = load_state()
-        return (os.environ.get("MODELSCOPE_COOKIE", "").strip() or st.get("cookie") or "")
+        return (normalize_cookie(os.environ.get("MODELSCOPE_COOKIE", ""))
+                or st.get("cookie") or "")
 
     def _checkin_status(self):
         st = load_state()
@@ -280,7 +334,7 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 j = json.loads(raw.decode("utf-8"))
                 if j.get("cookie"):
-                    cookie = str(j["cookie"]).strip()
+                    cookie = normalize_cookie(str(j["cookie"]))
                     st = load_state()
                     st["cookie"] = cookie
                     save_state(st)
@@ -373,7 +427,7 @@ if __name__ == "__main__":
     # 进程一起来就补一次今天的签到（之前休眠/重启错过的情况）
     try:
         st0 = load_state()
-        maybe_daily(os.environ.get("MODELSCOPE_COOKIE", "").strip() or st0.get("cookie") or "", server_token())
+        maybe_daily(normalize_cookie(os.environ.get("MODELSCOPE_COOKIE", "")) or st0.get("cookie") or "", server_token())
     except Exception:
         pass
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
