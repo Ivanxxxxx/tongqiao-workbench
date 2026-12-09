@@ -39,6 +39,13 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function status(m) { var s = $('#aiStatus'); if (s) s.textContent = m; }
   function token() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
+  // 云端网关要求分享码：所有同源接口请求都要带上，否则返回「链接不完整」
+  function msApi(p) {
+    var sc = '';
+    try { sc = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
+    var sep = p.indexOf('?') >= 0 ? '&' : '?';
+    return 'msapi/' + p + (sc ? sep + 'sharecode=' + encodeURIComponent(sc) : '');
+  }
 
   function isCode(id) { return /code|coder|sql|program/i.test(id); }
   function isImage(id) { return /image|flux|diffusion|kolors|seedream|z-image|h3-image|edit/i.test(id); }
@@ -104,8 +111,12 @@
     $('#aiSaveCookie').onclick = saveCookie;
     $('#aiClearCookie').onclick = clearCookie;
     $('#aiSaveToken').onclick = function () {
-      try { localStorage.setItem(TOKEN_KEY, $('#aiToken').value.trim()); toast('Token 已保存在本机'); loadBalance(true); status('Token 已保存，只用于本机浏览器请求魔搭。'); }
-      catch (e) { toast('保存失败：' + e.message); }
+      var v = $('#aiToken').value.trim();
+      try { localStorage.setItem(TOKEN_KEY, v); } catch (e) { toast('保存失败：' + e.message); return; }
+      toast('Token 已保存');
+      status('Token 已保存，本机浏览器直接可用。');
+      loadBalance(true);
+      pushToken(v); // 同时交给云端服务端，签到/余额免再配置
     };
     $('#aiModelSearch').oninput = function () { modelPage = 0; drawModels(); };
     $('#aiSend').onclick = send;
@@ -121,10 +132,11 @@
     showQuote();
     loadModels(false);
     loadBalance(false);
-    fetch('msapi/health').then(function (r) { return r.ok && /json/.test(r.headers.get('content-type') || ''); }).then(function (ok) {
+    fetch(msApi('health')).then(function (r) { return r.ok && /json/.test(r.headers.get('content-type') || ''); }).then(function (ok) {
       proxyOK = ok;
       $('#aiChatHint').textContent = ok ? '云端代理就绪' : '本机直连模式';
       status(ok ? '云端代理就绪：文本与图片生成均可直接用。' : '本机直连模式：需填 Token；图片生成需云端代理。');
+      if (ok && token()) pushToken(token()); // 云端服务端没配 token 时，用本机这份补上
       loadCheckin();
     }).catch(function () { proxyOK = false; $('#aiChatHint').textContent = '本机直连模式'; loadCheckin(); });
   }
@@ -132,7 +144,7 @@
   function loadBalance(force) {
     var box = $('#aiBalNum'), unit = $('#aiBalUnit');
     // 1) 同源代理（云端服务端 Token，用户免填）
-    fetch('msapi/balance' + (force ? '?cb=' + Date.now() : '')).then(function (r) {
+    fetch(msApi('balance' + (force ? '?cb=' + Date.now() : ''))).then(function (r) {
       if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) throw new Error('no proxy');
       return r.json();
     }).then(function (d) {
@@ -158,6 +170,21 @@
     $('#aiBalance').title = '总余额 ' + balance.total_balance + ' · 可用 ' + balance.available_balance + ' · 冻结 ' + balance.frozen_amount;
   }
 
+  // 把本机 Token 交给云端服务端（签到、余额要用）。同一份只同步一次。
+  function pushToken(v) {
+    if (!v || !proxyOK) return;
+    var done = '';
+    try { done = localStorage.getItem('tq_ms_token_synced') || ''; } catch (e) {}
+    if (done === v) return;
+    fetch(msApi('token'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: v })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      try { localStorage.setItem('tq_ms_token_synced', v); } catch (e) {}
+      if (d && d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
+    }).catch(function () {});
+  }
+
   // ---------- 每日签到（服务端带 Cookie 自动跑） ----------
   function ckState(text, cls) {
     var s = $('#aiCkState');
@@ -165,7 +192,7 @@
   }
   function loadCheckin() {
     if (!proxyOK) { ckState('静态版不支持自动签到'); return; }
-    fetch('msapi/checkin?cb=' + Date.now()).then(function (r) { return r.json(); }).then(function (d) {
+    fetch(msApi('checkin?cb=' + Date.now())).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.ok) throw new Error('no');
       if (d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
       if (!d.cookieSet) { ckState('未配置 Cookie，签到不可用'); return; }
@@ -181,7 +208,7 @@
     if (!proxyOK) { toast('自动签到需要云端服务版，静态版不支持'); return; }
     var b = $('#aiCkBtn'); if (!b || b.disabled) return;
     b.disabled = true; ckState('正在签到…');
-    fetch('msapi/checkin', {
+    fetch(msApi('checkin'), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cookie: ($('#aiCookie') || {}).value || '' })
     }).then(function (r) { return r.json(); }).then(function (d) {
@@ -202,7 +229,7 @@
   function saveCookie() {
     var v = (($('#aiCookie') || {}).value || '').trim();
     if (!v) { toast('先粘贴 Cookie'); return; }
-    fetch('msapi/checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie: v }) })
+    fetch(msApi('checkin'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie: v }) })
       .then(function (r) { return r.json(); }).then(function (d) {
         if (d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
         if (d.ok) { ckState('签到成功' + (d.delta > 0 ? ' +' + d.delta + ' 魔粒' : ''), 'ok'); toast('Cookie 已保存，今日签到完成'); }
@@ -211,7 +238,7 @@
       }).catch(function (e) { toast('保存失败：' + e.message); });
   }
   function clearCookie() {
-    fetch('msapi/checkin/clear', { method: 'POST' }).then(function () { ckState('未配置 Cookie，签到不可用'); toast('已清除 Cookie 与签到记录'); });
+    fetch(msApi('checkin/clear'), { method: 'POST' }).then(function () { ckState('未配置 Cookie，签到不可用'); toast('已清除 Cookie 与签到记录'); });
   }
 
   function loadModels(force) {
@@ -349,7 +376,7 @@
     var bodyStr = JSON.stringify({ model: selected, messages: messages, stream: true, temperature: 0.6 });
     var url = API + '/chat/completions', headers = { 'Content-Type': 'application/json' };
     if (token()) headers['Authorization'] = 'Bearer ' + token();
-    else if (proxyOK) url = 'msapi/v1/chat/completions';
+    else if (proxyOK) url = msApi('v1/chat/completions');
     else { bot.textContent = '请先填写魔搭 Token，或使用云端版（已配服务端 Token）。'; busy = false; $('#aiSend').disabled = false; return; }
     status('正在请求 ' + selected + ' …');
     fetch(url, { method: 'POST', headers: headers, body: bodyStr }).then(function (r) {
@@ -404,7 +431,7 @@
     var bot = addMsg('assistant', '正在提交生图任务…');
     busy = true; $('#aiSend').disabled = true;
     var H = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token(), 'X-ModelScope-Async-Mode': 'true' };
-    fetch('msapi/v1/images/generations', {
+    fetch(msApi('v1/images/generations'), {
       method: 'POST', headers: H,
       body: JSON.stringify({ model: selected, prompt: prompt })
     }).then(function (r) {
@@ -425,7 +452,7 @@
   function pollImage(id, bot) {
     var tries = 0;
     function once() {
-      return fetch('msapi/v1/tasks/' + encodeURIComponent(id), {
+      return fetch(msApi('v1/tasks/' + encodeURIComponent(id)), {
         headers: { 'Authorization': 'Bearer ' + token(), 'X-ModelScope-Task-Type': 'image_generation' }
       }).then(function (r) {
         if (!r.ok) throw new Error('任务查询失败 HTTP ' + r.status);
