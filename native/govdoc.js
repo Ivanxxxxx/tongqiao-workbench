@@ -26,6 +26,13 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function status(m) { var s = $('#gdStatus'); if (s) s.textContent = m; }
   function token() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
+  // 云端网关要求分享码，同源接口带不上就会返回「链接不完整」
+  function msApi(p) {
+    var sc = '';
+    try { sc = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
+    var sep = p.indexOf('?') >= 0 ? '&' : '?';
+    return 'msapi/' + p + (sc ? sep + 'sharecode=' + encodeURIComponent(sc) : '');
+  }
 
   function render(host, ctx) {
     root = host; toast = (ctx && ctx.toast) || function () {};
@@ -149,7 +156,7 @@
     var url = 'https://api-inference.modelscope.cn/v1/chat/completions';
     var headers = { 'Content-Type': 'application/json' };
     if (tk) headers['Authorization'] = 'Bearer ' + tk;
-    else url = 'msapi/v1/chat/completions'; // 云端服务端 Token 兜底，用户免填
+    else url = msApi('v1/chat/completions'); // 云端服务端 Token 兜底，用户免填
     fetch(url, {
       method: 'POST', headers: headers,
       body: JSON.stringify({ model: model, messages: messages, stream: false, temperature: 0.5 })
