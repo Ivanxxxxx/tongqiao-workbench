@@ -21,10 +21,26 @@ UPSTREAM = "https://api-inference.modelscope.cn"
 SITE = "https://www.modelscope.cn"
 # 服务端 Token：仅从环境变量读取，绝不写进代码/提交仓库。
 # 本地运行：MODELSCOPE_TOKEN=ms-xxx python3 server.py；云端部署在平台环境变量里配置。
-SERVER_TOKEN = os.environ.get("MODELSCOPE_TOKEN", "").strip()
 ALLOW_HEADERS = (
     "Authorization", "Content-Type", "X-ModelScope-Async-Mode", "X-ModelScope-Task-Type",
 )
+
+def server_token():
+    """Token 优先级：环境变量 > 本地 data 里保存的（用户在页面填一次后写入）。"""
+    t = os.environ.get("MODELSCOPE_TOKEN", "").strip()
+    if t:
+        return t
+    return (load_state().get("token") or "").strip()
+
+
+def set_server_token(t):
+    st = load_state()
+    if t:
+        st["token"] = t
+    else:
+        st.pop("token", None)
+    save_state(st)
+
 
 # ---------- 每日签到状态（只落本地 data/，不进仓库、不上云同步） ----------
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -199,11 +215,12 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _balance(self):
         """GET /msapi/balance —— 用服务端 Token 查魔粒余额，前端免填。"""
-        if not SERVER_TOKEN:
+        tk = server_token()
+        if not tk:
             return self._json(200, {"success": False, "reason": "no_server_token"})
         req = urllib.request.Request(
             SITE + "/openapi/v1/magicubes/balance",
-            headers={"Authorization": "Bearer " + SERVER_TOKEN, "User-Agent": "tq-workbench"},
+            headers={"Authorization": "Bearer " + tk, "User-Agent": "tq-workbench"},
         )
         try:
             with urllib.request.urlopen(req, timeout=20) as resp:
@@ -230,7 +247,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _checkin_status(self):
         st = load_state()
-        bal = query_balance(SERVER_TOKEN)
+        bal = query_balance(server_token())
         last = st.get("last") or {}
         return self._json(200, {
             "ok": True,
@@ -255,8 +272,8 @@ class Handler(SimpleHTTPRequestHandler):
                     save_state(st)
             except Exception:
                 pass
-        r = run_checkin(cookie, SERVER_TOKEN)
-        return self._json(200, dict(r, balance=query_balance(SERVER_TOKEN), cookieSet=bool(cookie)))
+        r = run_checkin(cookie, server_token())
+        return self._json(200, dict(r, balance=query_balance(server_token()), cookieSet=bool(cookie)))
 
     def _checkin_clear(self):
         st = load_state()
@@ -270,7 +287,7 @@ class Handler(SimpleHTTPRequestHandler):
         if target is None:
             return self._json(404, {"error": "not found"})
         if method == "GET":
-            maybe_daily(self._cookie(), SERVER_TOKEN)
+            maybe_daily(self._cookie(), server_token())
         p = target.split("?", 1)[0]
         if p == "/health":
             return self._json(200, {"ok": True})
@@ -280,6 +297,16 @@ class Handler(SimpleHTTPRequestHandler):
             return self._checkin_status() if method == "GET" else self._checkin_run()
         if p == "/checkin/clear":
             return self._checkin_clear()
+        if p == "/token":
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length else b""
+            try:
+                t = str((json.loads(raw.decode("utf-8")) or {}).get("token") or "").strip()
+            except Exception:
+                t = ""
+            set_server_token(t)
+            return self._json(200, {"ok": True, "hasToken": bool(server_token()),
+                                    "balance": query_balance(server_token())})
         if not self._allowed(target):
             return self._json(403, {"error": "proxy path not allowed"})
         length = int(self.headers.get("Content-Length") or 0)
@@ -288,8 +315,9 @@ class Handler(SimpleHTTPRequestHandler):
         body = self.rfile.read(length) if length else None
         headers = self._headers()
         # chat 代理：客户端未带 Token 时用服务端 Token 兜底（前端免填）
-        if SERVER_TOKEN and "Authorization" not in headers and target.split("?", 1)[0].startswith("/v1/chat/completions"):
-            headers["Authorization"] = "Bearer " + SERVER_TOKEN
+        _tk = server_token()
+        if _tk and "Authorization" not in headers and target.split("?", 1)[0].startswith("/v1/chat/completions"):
+            headers["Authorization"] = "Bearer " + _tk
         req = urllib.request.Request(UPSTREAM + target, data=body, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=180) as resp:
@@ -329,7 +357,7 @@ if __name__ == "__main__":
     # 进程一起来就补一次今天的签到（之前休眠/重启错过的情况）
     try:
         st0 = load_state()
-        maybe_daily(os.environ.get("MODELSCOPE_COOKIE", "").strip() or st0.get("cookie") or "", SERVER_TOKEN)
+        maybe_daily(os.environ.get("MODELSCOPE_COOKIE", "").strip() or st0.get("cookie") or "", server_token())
     except Exception:
         pass
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
