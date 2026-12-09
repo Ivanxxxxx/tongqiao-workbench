@@ -106,9 +106,7 @@
             '<div class="ai-setrow"><input type="password" id="aiToken" placeholder="粘贴 ModelScope Access Token（ms-...）" />' +
             '<button class="ot-btn ghost" id="aiSaveToken">保存</button></div>' +
             '<div class="ai-mini">云端版已配服务端 Token，可免填直接用；本机直连需填。Token 仅用于本机浏览器请求魔搭，不写入配置、不上传。</div>' +
-            '<div class="ai-setrow" style="margin-top:10px"><input type="password" id="aiCookie" placeholder="粘贴整串 Cookie，或只粘 m_session_id 的值，都认" />' +
-            '<button class="ot-btn ghost" id="aiSaveCookie">保存</button><button class="ot-btn ghost" id="aiClearCookie">清除</button></div>' +
-            '<div class="ai-mini">签到用。魔粒随「带登录态的访问」自动发放，Token 不算登录态。整串或单个值都能自动补全成 m_session_id。只存服务端本机 data 目录，不进仓库、不云同步。Mac Chrome 取法：⌥⌘E 开 Network → ⌘R 刷新 → 点第一条 www.modelscope.cn → Headers → Request Headers 里 cookie 那行右键 Copy value。</div>' +
+            '<div class="ai-mini" style="margin-top:10px">签到不需要 Cookie：Token 本身就是网页会话票据，服务端拿它当 <b>m_session_id</b> 调一次登录接口，平台就按「今天登录过」发放魔粒（每日 200 + 绑定阿里云 50），并回读当日账单核对到账。Token 只在本机浏览器与服务端内存/环境变量里，不写进代码仓库。</div>' +
           '</details>' +
         '</section>' +
       '</div>';
@@ -117,8 +115,6 @@
     $('#aiRefresh').onclick = $('#aiRefresh2').onclick = function () { loadModels(true); loadBalance(true); loadCheckin(); };
     $('#aiBalance').onclick = function () { loadBalance(true); };
     $('#aiCkBtn').onclick = runCheckin;
-    $('#aiSaveCookie').onclick = saveCookie;
-    $('#aiClearCookie').onclick = clearCookie;
     $('#aiSaveToken').onclick = function () {
       var v = $('#aiToken').value.trim();
       try { localStorage.setItem(TOKEN_KEY, v); } catch (e) { toast('保存失败：' + e.message); return; }
@@ -178,40 +174,28 @@
     $('#aiBalance').title = '总余额 ' + balance.total_balance + ' · 可用 ' + balance.available_balance + ' · 冻结 ' + balance.frozen_amount;
   }
 
-  // ---------- 每日签到（服务端带 Cookie 自动跑） ----------
-  // 兼容几种粘贴方式：整串 Cookie / 只有 m_session_id 的值 / 带 Cookie: 前缀 / 多行
-  function normCookie(raw) {
-    var s = String(raw == null ? '' : raw).trim();
-    if (!s) return '';
-    s = s.replace(/^\s*cookie\s*:\s*/i, '');
-    s = s.replace(/^["']+|["']+$/g, '').trim();
-    s = s.replace(/[\r\n]+/g, '; ');
-    if (s.indexOf(';') < 0 && s.indexOf('=') < 0 && /^[A-Za-z_][\w.-]*\s*:\s*\S+$/.test(s)) {
-      s = s.replace(/\s*:\s*/, '=');
-    }
-    s = s.replace(/;[\s;]+/g, ';').replace(/^;+|;+$/g, '').trim();
-    if (!s) return '';
-    if (s.indexOf('=') < 0) return 'm_session_id=' + s;
-    return s;
-  }
+  // ---------- 每日签到（服务端用 Token 当会话票自动跑，不需要 Cookie） ----------
   function ckState(text, cls) {
     var s = $('#aiCkState');
     if (s) { s.textContent = text; s.className = 'ai-ck-state' + (cls ? ' ' + cls : ''); }
   }
+  var ckRetry = 0;
   function loadCheckin() {
     if (!proxyOK) { ckState('静态版不支持自动签到'); return; }
     msFetch('checkin?cb=' + Date.now()).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.ok) throw new Error('no');
       if (d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
-      if (!d.cookieSet) { ckState('未配置 Cookie，签到不可用'); return; }
+      if (!d.tokenSet) { ckState('未配置 Token，签到不可用'); return; }
       if (d.doneToday) {
-        var lb = d.last || {};
-        ckState('今日已签到' + (typeof lb.delta === 'number' && lb.delta > 0 ? ' +' + lb.delta : ''), 'ok');
+        ckRetry = 0;
+        var e = d.earnToday || d.dailyActive || 0;
+        ckState('今日已签到 · 到账 ' + e + ' 魔粒', 'ok');
       } else if (d.last && d.last.ok === false) {
-        // 上次尝试失败：把真实原因留在界面上，别只说「未签到」
-        ckState(d.last.msg || d.last.note || '上次签到未成功，点右侧重试', 'warn');
+        ckState(d.last.msg || '上次签到未成功，点右侧重试', 'warn');
       } else {
-        ckState('今日未签到，点右侧执行', 'warn');
+        ckState('今日未签到，正在自动签到…', 'warn');
+        // 服务端是后台线程补签，隔几秒回读一次结果
+        if (ckRetry < 2) { ckRetry++; setTimeout(loadCheckin, 4000); }
       }
     }).catch(function () { ckState('签到状态读取失败'); });
   }
@@ -220,41 +204,19 @@
     var b = $('#aiCkBtn'); if (!b || b.disabled) return;
     b.disabled = true; ckState('正在签到…');
     msFetch('checkin', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cookie: normCookie(($('#aiCookie') || {}).value || '') })
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
     }).then(function (r) { return r.json(); }).then(function (d) {
       b.disabled = false;
       if (d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
       if (d.ok) {
-        ckState('签到成功' + (typeof d.delta === 'number' && d.delta > 0 ? ' +' + d.delta + ' 魔粒' : '（今日已领过）'), 'ok');
-        toast('魔粒签到完成');
-      } else if (d.reason === 'no_cookie' || d.reason === 'cookie_invalid') {
-        ckState(d.msg || 'Cookie 无效，请重新粘贴', 'warn');
-        toast(d.msg || 'Cookie 失效，需要重新粘贴');
+        var e = d.earnToday || d.dailyActive || 0;
+        ckState('签到成功 · 今日到账 ' + e + ' 魔粒', 'ok');
+        toast('魔粒签到完成：今日到账 ' + e);
       } else {
-        ckState(d.msg || d.note || '签到未成功', 'warn');
-        toast('签到未成功：' + (d.msg || d.note || d.reason || ''));
+        ckState(d.msg || '签到未成功', 'warn');
+        toast(d.msg || '签到未成功');
       }
     }).catch(function (e) { b.disabled = false; ckState('签到请求失败'); toast('签到失败：' + e.message); });
-  }
-  function saveCookie() {
-    var v = normCookie(($('#aiCookie') || {}).value || '');
-    if (!v) { toast('先粘贴 Cookie'); return; }
-    msFetch('checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie: v }) })
-      .then(function (r) { return r.json(); }).then(function (d) {
-        if (d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
-        if (d.ok) {
-          ckState('签到成功' + (d.delta > 0 ? ' +' + d.delta + ' 魔粒' : '（今日已领过）'), 'ok');
-          toast('Cookie 已保存，今日签到完成');
-        } else {
-          ckState(d.msg || 'Cookie 可能已失效', 'warn');
-          toast(d.msg || 'Cookie 无效');
-        }
-        if ($('#aiCookie')) $('#aiCookie').value = '';
-      }).catch(function (e) { toast('保存失败：' + e.message); });
-  }
-  function clearCookie() {
-    msFetch('checkin/clear', { method: 'POST' }).then(function () { ckState('未配置 Cookie，签到不可用'); toast('已清除 Cookie 与签到记录'); });
   }
 
   function loadModels(force) {
