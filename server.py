@@ -25,12 +25,17 @@ ALLOW_HEADERS = (
     "Authorization", "Content-Type", "X-ModelScope-Async-Mode", "X-ModelScope-Task-Type",
 )
 
+# 最近一次请求带来的 Token（只在内存里，不落盘）。用户打开一次页面后，
+# 后台自动签到/查询就用它，避免依赖服务端持久化配置。
+_last_token = ""
+
+
 def server_token():
-    """Token 优先级：环境变量 > 本地 data 里保存的（用户在页面填一次后写入）。"""
+    """服务端兜底 Token：环境变量 > 本地 data > 本次运行最近一次请求头带来的。"""
     t = os.environ.get("MODELSCOPE_TOKEN", "").strip()
     if t:
         return t
-    return (load_state().get("token") or "").strip()
+    return (load_state().get("token") or "").strip() or _last_token
 
 
 def set_server_token(t):
@@ -215,7 +220,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _balance(self):
         """GET /msapi/balance —— 用服务端 Token 查魔粒余额，前端免填。"""
-        tk = server_token()
+        tk = self._req_token()
         if not tk:
             return self._json(200, {"success": False, "reason": "no_server_token"})
         req = urllib.request.Request(
@@ -241,13 +246,22 @@ class Handler(SimpleHTTPRequestHandler):
                 h[k] = v
         return h
 
+    def _req_token(self):
+        """本次请求用的 Token：前端 X-MS-Token 优先，其次服务端兜底。"""
+        global _last_token
+        h = (self.headers.get("X-MS-Token") or "").strip()
+        if h:
+            _last_token = h
+            return h
+        return server_token()
+
     def _cookie(self):
         st = load_state()
         return (os.environ.get("MODELSCOPE_COOKIE", "").strip() or st.get("cookie") or "")
 
     def _checkin_status(self):
         st = load_state()
-        bal = query_balance(server_token())
+        bal = query_balance(self._req_token())
         last = st.get("last") or {}
         return self._json(200, {
             "ok": True,
@@ -272,8 +286,8 @@ class Handler(SimpleHTTPRequestHandler):
                     save_state(st)
             except Exception:
                 pass
-        r = run_checkin(cookie, server_token())
-        return self._json(200, dict(r, balance=query_balance(server_token()), cookieSet=bool(cookie)))
+        r = run_checkin(cookie, self._req_token())
+        return self._json(200, dict(r, balance=query_balance(self._req_token()), cookieSet=bool(cookie)))
 
     def _checkin_clear(self):
         st = load_state()
@@ -288,7 +302,8 @@ class Handler(SimpleHTTPRequestHandler):
         if target is None:
             return self._json(404, {"error": "not found"})
         if method == "GET":
-            maybe_daily(self._cookie(), server_token())
+            _tok = self._req_token()  # 顺便记住本次请求的 Token，供后台签到用
+            maybe_daily(self._cookie(), _tok or server_token())
         p = target.split("?", 1)[0]
         if p == "/health":
             return self._json(200, {"ok": True})
@@ -307,7 +322,7 @@ class Handler(SimpleHTTPRequestHandler):
                 t = ""
             set_server_token(t)
             return self._json(200, {"ok": True, "hasToken": bool(server_token()),
-                                    "balance": query_balance(server_token())})
+                                    "balance": query_balance(self._req_token())})
         if not self._allowed(target):
             return self._json(403, {"error": "proxy path not allowed"})
         length = int(self.headers.get("Content-Length") or 0)
@@ -316,7 +331,7 @@ class Handler(SimpleHTTPRequestHandler):
         body = self.rfile.read(length) if length else None
         headers = self._headers()
         # chat 代理：客户端未带 Token 时用服务端 Token 兜底（前端免填）
-        _tk = server_token()
+        _tk = self._req_token()
         if _tk and "Authorization" not in headers and target.split("?", 1)[0].startswith("/v1/chat/completions"):
             headers["Authorization"] = "Bearer " + _tk
         req = urllib.request.Request(UPSTREAM + target, data=body, headers=headers, method=method)
