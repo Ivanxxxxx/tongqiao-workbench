@@ -1,16 +1,19 @@
-/* 统侨科工作台 · AI 助手 v1（魔搭 ModelScope）
- * 文本模型：浏览器直连 api-inference.modelscope.cn/v1，CORS 已实测允许，用户 Token 只存本机 localStorage。
- * 模型列表：实时拉取 /v1/models，缓存作断网兜底；图片生成：走同源 /msapi 代理（需云端 Python 服务）。
- * 用户输入原样作为 user content 发给模型；公文素材只进 system prompt，不改用户消息。
+/* 统侨科工作台 · AI 助手 v2（魔搭 ModelScope）
+ * 布局重做：顶部横排分类 + 模型分页（每页 8 个，不再长列表）+ 克制配色（不写死颜色，全走主题令牌）。
+ * 魔粒余额：优先同源 /msapi/balance（云端服务端 Token，用户免填），失败则用本机 Token 直连官方接口。
+ * 文本对话：有本机 Token 直连官方流式；无本机 Token 但有云端代理时走 /msapi/v1/chat/completions（服务端 Token）。
+ * 用户输入原样作为 user content，不改一字；公文素材只进 system prompt。
  */
 (function () {
   'use strict';
   var root = null, toast = null;
   var MODELS = [], activeCat = 'gov', selected = '', busy = false;
-  var proxyOK = false, modelTime = 0;
+  var proxyOK = false, modelTime = 0, modelPage = 0, balance = null;
+  var PAGE = 8;
 
   var TOKEN_KEY = 'tq_ms_token', MODEL_KEY = 'tq_ms_models_cache', HIST_KEY = 'tq_ai_history', QUOTE_KEY = 'tq_ai_quote';
   var API = 'https://api-inference.modelscope.cn/v1';
+  var BAL_URL = 'https://www.modelscope.cn/openapi/v1/magicubes/balance';
   var CATS = [
     { id: 'gov', name: '公文写作', tip: '请示/报告/通知/讲话稿/工作总结', pick: isGov },
     { id: 'chat', name: '通用对话', tip: '问答、润色、翻译、梳理材料', pick: isChat },
@@ -46,20 +49,29 @@
   function render(host, ctx) {
     root = host; toast = (ctx && ctx.toast) || function () {};
     root.innerHTML =
-      '<div class="cv-hero"><div><div class="ot-kicker">AI 助手 · 魔搭</div><h2>选模型，直接对话</h2>' +
-      '<p>模型列表实时从魔搭拉取；输入内容原样发给模型。公文素材只作为系统提示词引用，不改你的输入。</p></div>' +
-      '<div class="cv-badge" id="aiBadge">加载模型…</div></div>' +
+      '<div class="cv-hero">' +
+        '<div class="cv-hero-main"><div class="ot-kicker">AI 助手 · 魔搭</div><h2>选模型，直接对话</h2>' +
+        '<p>输入什么就发什么，一字不改。公文素材只作参考进系统提示词，不改你的输入。</p></div>' +
+        '<div class="cv-hero-side">' +
+          '<div class="ai-mbalance" id="aiBalance"><span class="ai-dot"></span><span class="ai-bal-label">魔粒余额</span>' +
+          '<b id="aiBalNum">—</b><span class="ai-bal-unit" id="aiBalUnit">加载中</span></div>' +
+          '<div class="ai-ck"><span class="ai-ck-state" id="aiCkState">签到状态读取中…</span>' +
+          '<button class="ai-ck-btn" id="aiCkBtn">立即签到</button></div>' +
+          '<div class="cv-hero-meta"><span id="aiBadge">模型加载中…</span><button class="ai-link" id="aiRefresh" title="实时更新模型">↻ 更新</button></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="ai-cats" id="aiCats"></div>' +
       '<div class="ai-wrap">' +
         '<aside class="ai-side">' +
-          '<div class="ai-side-h">分类选模型</div><div id="aiCats"></div>' +
-          '<div class="ai-side-h">模型</div><div class="ai-search"><input id="aiModelSearch" placeholder="搜索模型 ID" /></div>' +
+          '<div class="ai-side-h"><span>选择模型</span><span class="ai-mini" id="aiModelInfo">—</span></div>' +
+          '<div class="ai-search"><input id="aiModelSearch" placeholder="搜索模型 ID / 厂商" /></div>' +
           '<div class="ai-models" id="aiModels"></div>' +
-          '<button class="ot-btn ghost ai-refresh" id="aiRefresh">↻ 实时更新模型</button>' +
-          '<div class="ai-mini" id="aiModelInfo"></div>' +
+          '<div class="ai-pager" id="aiPager"></div>' +
+          '<button class="ot-btn ghost" id="aiRefresh2">↻ 实时更新模型列表</button>' +
         '</aside>' +
         '<section class="ai-main">' +
           '<div class="ai-bar">' +
-            '<label class="cv-opt"><span>系统提示词</span><select id="aiSystem">' +
+            '<label class="cv-opt"><span>风格</span><select id="aiSystem">' +
               '<option value="gov">公文写作（GB/T 9704）</option><option value="plain">通用助手</option>' +
               '<option value="polish">材料润色</option><option value="image">图片提示词</option>' +
             '</select></label>' +
@@ -69,27 +81,33 @@
           '<div class="ai-quote" id="aiQuote"></div>' +
           '<div class="ai-chat" id="aiChat"></div>' +
           '<div class="ai-compose">' +
-            '<textarea id="aiInput" rows="3" placeholder="输入你想让模型做的事。你写什么，模型就收到什么。"></textarea>' +
-            '<div class="ai-actions"><button class="ot-btn ghost" id="aiClear">清空对话</button>' +
-            '<button class="ot-btn primary" id="aiSend">发送</button></div>' +
+            '<textarea id="aiInput" rows="2" placeholder="输入你想让模型做的事；你写什么，模型就收到什么。Enter 发送，Shift+Enter 换行。"></textarea>' +
+            '<div class="ai-actions"><span class="ai-mini" id="aiChatHint"></span>' +
+            '<button class="ot-btn ghost" id="aiClear">清空</button><button class="ot-btn primary" id="aiSend">发送</button></div>' +
           '</div>' +
           '<div class="ai-status" id="aiStatus"></div>' +
-          '<details class="ai-settings"><summary>魔搭设置（Token 只存本机，不同步云端）</summary>' +
+          '<details class="ai-settings"><summary>魔搭设置 · Token 只存本机，不同步云端</summary>' +
             '<div class="ai-setrow"><input type="password" id="aiToken" placeholder="粘贴 ModelScope Access Token（ms-...）" />' +
             '<button class="ot-btn ghost" id="aiSaveToken">保存</button></div>' +
-            '<div class="ai-mini">获取地址：魔搭账号 → Access Token。每日登录自动到账 200 魔粒，绑定阿里云另加 50。' +
-            '文本模型浏览器直连；图片生成需要云端同源代理。</div>' +
+            '<div class="ai-mini">云端版已配服务端 Token，可免填直接用；本机直连需填。Token 仅用于本机浏览器请求魔搭，不写入配置、不上传。</div>' +
+            '<div class="ai-setrow" style="margin-top:10px"><input type="password" id="aiCookie" placeholder="粘贴魔搭网页登录 Cookie（含 m_session_id=...）" />' +
+            '<button class="ot-btn ghost" id="aiSaveCookie">保存</button><button class="ot-btn ghost" id="aiClearCookie">清除</button></div>' +
+            '<div class="ai-mini">签到用。魔粒是「带登录态访问魔搭站点自动发」，官方没有领取按钮，Token 不算登录态，所以要这份 Cookie。只存服务端本机 data 目录，不进仓库、不云同步。浏览器 F12 → Application → Cookies → 复制 modelscope.cn 全部 Cookie 即可。</div>' +
           '</details>' +
         '</section>' +
       '</div>';
 
     $('#aiToken').value = token();
-    $('#aiRefresh').onclick = function () { loadModels(true); };
+    $('#aiRefresh').onclick = $('#aiRefresh2').onclick = function () { loadModels(true); loadBalance(true); loadCheckin(); };
+    $('#aiBalance').onclick = function () { loadBalance(true); };
+    $('#aiCkBtn').onclick = runCheckin;
+    $('#aiSaveCookie').onclick = saveCookie;
+    $('#aiClearCookie').onclick = clearCookie;
     $('#aiSaveToken').onclick = function () {
-      try { localStorage.setItem(TOKEN_KEY, $('#aiToken').value.trim()); toast('Token 已保存在本机'); status('Token 已保存，只用于本机浏览器请求魔搭。'); }
+      try { localStorage.setItem(TOKEN_KEY, $('#aiToken').value.trim()); toast('Token 已保存在本机'); loadBalance(true); status('Token 已保存，只用于本机浏览器请求魔搭。'); }
       catch (e) { toast('保存失败：' + e.message); }
     };
-    $('#aiModelSearch').oninput = drawModels;
+    $('#aiModelSearch').oninput = function () { modelPage = 0; drawModels(); };
     $('#aiSend').onclick = send;
     $('#aiClear').onclick = function () { if (busy) return; $('#aiChat').innerHTML = ''; saveHistory([]); status('对话已清空'); };
     $('#aiQuoteBtn').onclick = showQuote;
@@ -102,10 +120,98 @@
     loadHistory();
     showQuote();
     loadModels(false);
-    fetch('msapi/health').then(function (r) { return r.ok; }).then(function (ok) {
+    loadBalance(false);
+    fetch('msapi/health').then(function (r) { return r.ok && /json/.test(r.headers.get('content-type') || ''); }).then(function (ok) {
       proxyOK = ok;
-      status(ok ? '图片生成代理已就绪；文本模型可直接对话。' : '当前是纯静态版：文本模型可直接对话，图片生成需云端代理。');
-    }).catch(function () { proxyOK = false; });
+      $('#aiChatHint').textContent = ok ? '云端代理就绪' : '本机直连模式';
+      status(ok ? '云端代理就绪：文本与图片生成均可直接用。' : '本机直连模式：需填 Token；图片生成需云端代理。');
+      loadCheckin();
+    }).catch(function () { proxyOK = false; $('#aiChatHint').textContent = '本机直连模式'; loadCheckin(); });
+  }
+
+  function loadBalance(force) {
+    var box = $('#aiBalNum'), unit = $('#aiBalUnit');
+    // 1) 同源代理（云端服务端 Token，用户免填）
+    fetch('msapi/balance' + (force ? '?cb=' + Date.now() : '')).then(function (r) {
+      if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) throw new Error('no proxy');
+      return r.json();
+    }).then(function (d) {
+      if (!d || !d.data || typeof d.data.available_balance !== 'number') throw new Error('bad data');
+      balance = d.data;
+      paintBalance();
+    }).catch(function () {
+      // 2) 本机 Token 直连官方（GitHub Pages 静态版走这里）
+      if (!token()) { box.textContent = '—'; unit.textContent = '填 Token 显示'; return; }
+      fetch(BAL_URL + '?cb=' + Date.now(), { headers: { 'Authorization': 'Bearer ' + token() } })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) {
+          if (!d || !d.data || typeof d.data.available_balance !== 'number') throw new Error('bad data');
+          balance = d.data; paintBalance();
+        }).catch(function (e) { box.textContent = '—'; unit.textContent = '读取失败'; });
+    });
+  }
+  function paintBalance() {
+    if (!balance) return;
+    $('#aiBalNum').textContent = balance.available_balance;
+    $('#aiBalUnit').textContent = '可用' + (balance.frozen_amount ? ' · 冻结 ' + balance.frozen_amount : '');
+    $('#aiBalance').classList.toggle('low', balance.available_balance <= 25);
+    $('#aiBalance').title = '总余额 ' + balance.total_balance + ' · 可用 ' + balance.available_balance + ' · 冻结 ' + balance.frozen_amount;
+  }
+
+  // ---------- 每日签到（服务端带 Cookie 自动跑） ----------
+  function ckState(text, cls) {
+    var s = $('#aiCkState');
+    if (s) { s.textContent = text; s.className = 'ai-ck-state' + (cls ? ' ' + cls : ''); }
+  }
+  function loadCheckin() {
+    if (!proxyOK) { ckState('静态版不支持自动签到'); return; }
+    fetch('msapi/checkin?cb=' + Date.now()).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.ok) throw new Error('no');
+      if (d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
+      if (!d.cookieSet) { ckState('未配置 Cookie，签到不可用'); return; }
+      if (d.doneToday) {
+        var lb = d.last || {};
+        ckState('今日已签到' + (typeof lb.delta === 'number' && lb.delta > 0 ? ' +' + lb.delta : ''), 'ok');
+      } else {
+        ckState('今日未签到，点右侧执行', 'warn');
+      }
+    }).catch(function () { ckState('签到状态读取失败'); });
+  }
+  function runCheckin() {
+    if (!proxyOK) { toast('自动签到需要云端服务版，静态版不支持'); return; }
+    var b = $('#aiCkBtn'); if (!b || b.disabled) return;
+    b.disabled = true; ckState('正在签到…');
+    fetch('msapi/checkin', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cookie: ($('#aiCookie') || {}).value || '' })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      b.disabled = false;
+      if (d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
+      if (d.ok) {
+        ckState('签到成功' + (typeof d.delta === 'number' && d.delta > 0 ? ' +' + d.delta + ' 魔粒' : '（今日已领过）'), 'ok');
+        toast('魔粒签到完成');
+      } else if (d.reason === 'no_cookie' || d.reason === 'cookie_invalid') {
+        ckState(d.msg || 'Cookie 无效，请重新粘贴', 'warn');
+        toast(d.msg || 'Cookie 失效，需要重新粘贴');
+      } else {
+        ckState(d.msg || d.note || '签到未成功', 'warn');
+        toast('签到未成功：' + (d.msg || d.note || d.reason || ''));
+      }
+    }).catch(function (e) { b.disabled = false; ckState('签到请求失败'); toast('签到失败：' + e.message); });
+  }
+  function saveCookie() {
+    var v = (($('#aiCookie') || {}).value || '').trim();
+    if (!v) { toast('先粘贴 Cookie'); return; }
+    fetch('msapi/checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie: v }) })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        if (d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
+        if (d.ok) { ckState('签到成功' + (d.delta > 0 ? ' +' + d.delta + ' 魔粒' : ''), 'ok'); toast('Cookie 已保存，今日签到完成'); }
+        else { ckState(d.msg || 'Cookie 可能已失效', 'warn'); toast(d.msg || 'Cookie 无效'); }
+        if ($('#aiCookie')) $('#aiCookie').value = '';
+      }).catch(function (e) { toast('保存失败：' + e.message); });
+  }
+  function clearCookie() {
+    fetch('msapi/checkin/clear', { method: 'POST' }).then(function () { ckState('未配置 Cookie，签到不可用'); toast('已清除 Cookie 与签到记录'); });
   }
 
   function loadModels(force) {
@@ -134,7 +240,7 @@
       selected = (MODELS.filter(function (m) { return RECO[m.id]; })[0] || MODELS[0] || {}).id || '';
     }
     $('#aiBadge').textContent = MODELS.length + ' 个模型';
-    $('#aiModelInfo').textContent = (modelTime ? '更新于 ' + new Date(modelTime).toLocaleString('zh-CN') : '本机缓存') + ' · 点上方实时更新';
+    $('#aiModelInfo').textContent = (modelTime ? '更新 ' + new Date(modelTime).toLocaleDateString('zh-CN') : '缓存');
     drawCats(); drawModels();
     if (msg) status(msg);
   }
@@ -142,43 +248,59 @@
   function drawCats() {
     $('#aiCats').innerHTML = CATS.map(function (c) {
       var n = MODELS.filter(function (m) { return c.pick(m.id); }).length + (c.id === 'image' ? AIGC.length : 0);
-      return '<button class="ai-cat' + (activeCat === c.id ? ' on' : '') + '" data-cat="' + c.id + '" title="' + esc(c.tip) + '">' + esc(c.name) + '<i>' + n + '</i></button>';
+      return '<button class="ai-cat' + (activeCat === c.id ? ' on' : '') + '" data-cat="' + c.id + '" title="' + esc(c.tip) + '">' +
+        '<span class="ai-cat-name">' + esc(c.name) + '</span><span class="ai-cat-n">' + n + '</span></button>';
     }).join('');
     $$('#aiCats .ai-cat').forEach(function (b) {
-      b.onclick = function () { activeCat = b.getAttribute('data-cat'); drawCats(); drawModels(); };
+      b.onclick = function () { activeCat = b.getAttribute('data-cat'); modelPage = 0; drawCats(); drawModels(); };
     });
   }
   function pool() {
     var cat = CATS.filter(function (c) { return c.id === activeCat; })[0] || CATS[0];
     var arr = MODELS.filter(function (m) { return cat.pick(m.id); });
-    if (activeCat === 'image') arr = arr.concat(AIGC);
-    if (activeCat === 'all') arr = arr.concat(AIGC);
+    // 图片生成分类：官方生图模型置顶，进入即可选，不用翻页找
+    if (activeCat === 'image') arr = AIGC.concat(arr);
+    else if (activeCat === 'all') arr = arr.concat(AIGC);
     var kw = ($('#aiModelSearch') && $('#aiModelSearch').value || '').trim().toLowerCase();
     if (kw) arr = arr.filter(function (m) { return m.id.toLowerCase().indexOf(kw) >= 0 || (m.note || '').indexOf(kw) >= 0; });
     return arr;
   }
   function drawModels() {
-    var arr = pool();
-    $('#aiModels').innerHTML = arr.length ? arr.map(function (m) {
+    var arr = pool(), pages = Math.max(1, Math.ceil(arr.length / PAGE));
+    if (modelPage >= pages) modelPage = pages - 1;
+    var slice = arr.slice(modelPage * PAGE, modelPage * PAGE + PAGE);
+    $('#aiModels').innerHTML = slice.length ? slice.map(function (m) {
       var reco = RECO[m.id] ? '<span class="ai-reco">推荐</span>' : '';
       return '<button class="ai-model' + (m.id === selected ? ' on' : '') + '" data-id="' + esc(m.id) + '">' +
-        '<b>' + esc(m.id) + '</b>' + reco + '<i>' + esc(m.note || m.owned_by || '') + '</i></button>';
-    }).join('') : '<div class="gd-empty">这个分类没有模型</div>';
+        '<span class="ai-model-name">' + esc(m.id) + reco + '</span>' +
+        '<span class="ai-model-sub">' + esc(m.note || m.owned_by || '魔搭推理') + '</span></button>';
+    }).join('') : '<div class="gd-empty">这个分类没有模型，换个关键词或分类试试。</div>';
     $$('#aiModels .ai-model').forEach(function (b) {
       b.onclick = function () {
         selected = b.getAttribute('data-id'); drawModels();
         status('已选模型：' + selected);
       };
     });
+    $('#aiPager').innerHTML = '<button class="ai-pg" id="aiPgPrev"' + (modelPage <= 0 ? ' disabled' : '') + '>‹ 上页</button>' +
+      '<span class="ai-pgnum">' + (modelPage + 1) + ' / ' + pages + '</span>' +
+      '<button class="ai-pg" id="aiPgNext"' + (modelPage >= pages - 1 ? ' disabled' : '') + '>下页 ›</button>';
+    $('#aiPgPrev').onclick = function () { if (modelPage > 0) { modelPage--; drawModels(); } };
+    $('#aiPgNext').onclick = function () { if (modelPage < pages - 1) { modelPage++; drawModels(); } };
   }
 
   function addMsg(role, text, html) {
     var d = document.createElement('div');
     d.className = 'ai-msg ' + (role === 'user' ? 'user' : 'bot');
-    if (html) d.innerHTML = text; else d.textContent = text;
+    var tag = document.createElement('span');
+    tag.className = 'ai-msg-tag';
+    tag.textContent = role === 'user' ? '我' : 'AI';
+    var body = document.createElement('div');
+    body.className = 'ai-msg-body';
+    if (html) body.innerHTML = text; else body.textContent = text;
+    d.appendChild(tag); d.appendChild(body);
     $('#aiChat').appendChild(d);
     $('#aiChat').scrollTop = $('#aiChat').scrollHeight;
-    return d;
+    return body;
   }
   function loadHistory() {
     try {
@@ -189,14 +311,16 @@
   function saveHistory(h) { try { localStorage.setItem(HIST_KEY, JSON.stringify(h.slice(-30))); } catch (e) {} }
   function history() {
     return $$('#aiChat .ai-msg').map(function (d) {
-      return { role: d.classList.contains('user') ? 'user' : 'assistant', text: d.textContent };
+      return { role: d.classList.contains('user') ? 'user' : 'assistant', text: d.querySelector('.ai-msg-body').textContent };
     });
   }
 
   function showQuote() {
     var q = null;
     try { q = JSON.parse(localStorage.getItem(QUOTE_KEY) || 'null'); } catch (e) {}
-    $('#aiQuote').innerHTML = q ? '已引用《' + esc(q.title) + '》· ' + q.text.length + ' 字（进系统提示词，不改你的输入）' : '未引用素材；需要公文风格时，可去「公文写作素材库」选一篇引用。';
+    $('#aiQuote').innerHTML = q
+      ? '<span class="ai-quote-on">已引用</span>《' + esc(q.title) + '》· ' + q.text.length + ' 字（进系统提示词，不改你的输入）'
+      : '<span class="ai-quote-off">未引用素材</span> · 写公文时可从「公文写作」工具引用范文作风格参考。';
   }
   function systemPrompt() {
     var v = $('#aiSystem').value, base = '';
@@ -216,26 +340,26 @@
     if (!text) { toast('请输入内容'); return; }
     if (!selected) { toast('请先选一个模型'); return; }
     if (activeCat === 'image') { generateImage(text); return; }
-    if (!token()) { status('请先在下方「魔搭设置」填写 Access Token（只存本机）'); toast('请先填写魔搭 Token'); return; }
     addMsg('user', text, true);
     $('#aiInput').value = '';
     var h = history(); h.push({ role: 'user', text: text }); saveHistory(h);
     busy = true; $('#aiSend').disabled = true;
     var bot = addMsg('assistant', '正在思考…');
     var messages = [{ role: 'system', content: systemPrompt() }].concat(h.map(function (m) { return { role: m.role, content: m.text }; }));
+    var bodyStr = JSON.stringify({ model: selected, messages: messages, stream: true, temperature: 0.6 });
+    var url = API + '/chat/completions', headers = { 'Content-Type': 'application/json' };
+    if (token()) headers['Authorization'] = 'Bearer ' + token();
+    else if (proxyOK) url = 'msapi/v1/chat/completions';
+    else { bot.textContent = '请先填写魔搭 Token，或使用云端版（已配服务端 Token）。'; busy = false; $('#aiSend').disabled = false; return; }
     status('正在请求 ' + selected + ' …');
-    fetch(API + '/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token() },
-      body: JSON.stringify({ model: selected, messages: messages, stream: true, temperature: 0.6 })
-    }).then(function (r) {
+    fetch(url, { method: 'POST', headers: headers, body: bodyStr }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(httpErr(r.status, t)); });
       if (!r.body) throw new Error('浏览器不支持流式读取');
       return streamChat(r.body, bot);
     }).then(function (full) {
       bot.textContent = full || '（模型未返回内容）';
       var all = history(); all.push({ role: 'assistant', text: bot.textContent }); saveHistory(all);
-      status('回复完成：' + selected);
+      status('回复完成：' + selected); loadBalance(true);
     }).catch(function (e) {
       bot.textContent = '请求失败：' + e.message;
       status('请求失败：' + e.message);
@@ -292,7 +416,7 @@
       return pollImage(d.task_id, bot);
     }).then(function (url) {
       bot.innerHTML = '<div>已生成：</div><img class="ai-img" src="' + esc(url) + '" alt="生成图片" />';
-      status('图片生成完成：' + selected);
+      status('图片生成完成：' + selected); loadBalance(true);
     }).catch(function (e) {
       bot.textContent = '生图失败：' + e.message;
       status('生图失败：' + e.message);
