@@ -46,6 +46,15 @@
     var sep = p.indexOf('?') >= 0 ? '&' : '?';
     return 'msapi/' + p + (sc ? sep + 'sharecode=' + encodeURIComponent(sc) : '');
   }
+  // 统一请求：自动带分享码与 Token 头。Token 只存在浏览器，服务端每次请求都用它。
+  function msFetch(p, opts) {
+    opts = opts || {};
+    var h = opts.headers || {};
+    var v = token();
+    if (v) h['X-MS-Token'] = v;
+    opts.headers = h;
+    return fetch(msApi(p), opts);
+  }
 
   function isCode(id) { return /code|coder|sql|program/i.test(id); }
   function isImage(id) { return /image|flux|diffusion|kolors|seedream|z-image|h3-image|edit/i.test(id); }
@@ -116,7 +125,7 @@
       toast('Token 已保存');
       status('Token 已保存，本机浏览器直接可用。');
       loadBalance(true);
-      pushToken(v); // 同时交给云端服务端，签到/余额免再配置
+      loadCheckin();
     };
     $('#aiModelSearch').oninput = function () { modelPage = 0; drawModels(); };
     $('#aiSend').onclick = send;
@@ -132,11 +141,10 @@
     showQuote();
     loadModels(false);
     loadBalance(false);
-    fetch(msApi('health')).then(function (r) { return r.ok && /json/.test(r.headers.get('content-type') || ''); }).then(function (ok) {
+    msFetch('health').then(function (r) { return r.ok && /json/.test(r.headers.get('content-type') || ''); }).then(function (ok) {
       proxyOK = ok;
       $('#aiChatHint').textContent = ok ? '云端代理就绪' : '本机直连模式';
       status(ok ? '云端代理就绪：文本与图片生成均可直接用。' : '本机直连模式：需填 Token；图片生成需云端代理。');
-      if (ok && token()) pushToken(token()); // 云端服务端没配 token 时，用本机这份补上
       loadCheckin();
     }).catch(function () { proxyOK = false; $('#aiChatHint').textContent = '本机直连模式'; loadCheckin(); });
   }
@@ -144,7 +152,7 @@
   function loadBalance(force) {
     var box = $('#aiBalNum'), unit = $('#aiBalUnit');
     // 1) 同源代理（云端服务端 Token，用户免填）
-    fetch(msApi('balance' + (force ? '?cb=' + Date.now() : ''))).then(function (r) {
+    msFetch('balance' + (force ? '?cb=' + Date.now() : '')).then(function (r) {
       if (!r.ok || !/json/.test(r.headers.get('content-type') || '')) throw new Error('no proxy');
       return r.json();
     }).then(function (d) {
@@ -170,21 +178,6 @@
     $('#aiBalance').title = '总余额 ' + balance.total_balance + ' · 可用 ' + balance.available_balance + ' · 冻结 ' + balance.frozen_amount;
   }
 
-  // 把本机 Token 交给云端服务端（签到、余额要用）。同一份只同步一次。
-  function pushToken(v) {
-    if (!v || !proxyOK) return;
-    var done = '';
-    try { done = localStorage.getItem('tq_ms_token_synced') || ''; } catch (e) {}
-    if (done === v) return;
-    fetch(msApi('token'), {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: v })
-    }).then(function (r) { return r.json(); }).then(function (d) {
-      try { localStorage.setItem('tq_ms_token_synced', v); } catch (e) {}
-      if (d && d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
-    }).catch(function () {});
-  }
-
   // ---------- 每日签到（服务端带 Cookie 自动跑） ----------
   function ckState(text, cls) {
     var s = $('#aiCkState');
@@ -192,7 +185,7 @@
   }
   function loadCheckin() {
     if (!proxyOK) { ckState('静态版不支持自动签到'); return; }
-    fetch(msApi('checkin?cb=' + Date.now())).then(function (r) { return r.json(); }).then(function (d) {
+    msFetch('checkin?cb=' + Date.now()).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.ok) throw new Error('no');
       if (d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
       if (!d.cookieSet) { ckState('未配置 Cookie，签到不可用'); return; }
@@ -208,7 +201,7 @@
     if (!proxyOK) { toast('自动签到需要云端服务版，静态版不支持'); return; }
     var b = $('#aiCkBtn'); if (!b || b.disabled) return;
     b.disabled = true; ckState('正在签到…');
-    fetch(msApi('checkin'), {
+    msFetch('checkin', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cookie: ($('#aiCookie') || {}).value || '' })
     }).then(function (r) { return r.json(); }).then(function (d) {
@@ -229,7 +222,7 @@
   function saveCookie() {
     var v = (($('#aiCookie') || {}).value || '').trim();
     if (!v) { toast('先粘贴 Cookie'); return; }
-    fetch(msApi('checkin'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie: v }) })
+    msFetch('checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cookie: v }) })
       .then(function (r) { return r.json(); }).then(function (d) {
         if (d.balance && typeof d.balance.available_balance === 'number') { balance = d.balance; paintBalance(); }
         if (d.ok) { ckState('签到成功' + (d.delta > 0 ? ' +' + d.delta + ' 魔粒' : ''), 'ok'); toast('Cookie 已保存，今日签到完成'); }
@@ -238,7 +231,7 @@
       }).catch(function (e) { toast('保存失败：' + e.message); });
   }
   function clearCookie() {
-    fetch(msApi('checkin/clear'), { method: 'POST' }).then(function () { ckState('未配置 Cookie，签到不可用'); toast('已清除 Cookie 与签到记录'); });
+    msFetch('checkin/clear', { method: 'POST' }).then(function () { ckState('未配置 Cookie，签到不可用'); toast('已清除 Cookie 与签到记录'); });
   }
 
   function loadModels(force) {
@@ -431,7 +424,7 @@
     var bot = addMsg('assistant', '正在提交生图任务…');
     busy = true; $('#aiSend').disabled = true;
     var H = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token(), 'X-ModelScope-Async-Mode': 'true' };
-    fetch(msApi('v1/images/generations'), {
+    msFetch('v1/images/generations', {
       method: 'POST', headers: H,
       body: JSON.stringify({ model: selected, prompt: prompt })
     }).then(function (r) {
@@ -452,7 +445,7 @@
   function pollImage(id, bot) {
     var tries = 0;
     function once() {
-      return fetch(msApi('v1/tasks/' + encodeURIComponent(id)), {
+      return msFetch('v1/tasks/' + encodeURIComponent(id), {
         headers: { 'Authorization': 'Bearer ' + token(), 'X-ModelScope-Task-Type': 'image_generation' }
       }).then(function (r) {
         if (!r.ok) throw new Error('任务查询失败 HTTP ' + r.status);
