@@ -1,4 +1,4 @@
-/* 统侨科工作台 · 公文生成器 v2
+/* 统侨科工作台 · 公文生成器 v3（固定公文版式）
  * 主功能：选文种 + 填要素 → 一键调用 AI 生成完整公文，可复制 / 导出 Word。
  * 素材库降级为「风格参考」抽屉：仍可检索、预览、引用，供生成时注入文风。
  * 用户输入要素原样拼进 user 消息；文种规范进 system prompt；不改用户填写的措辞。
@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   var root = null, toast = null, items = [], cats = [], activeCat = '', keyword = '', activePath = '';
-  var busy = false, TOKEN_KEY = 'tq_ms_token', QUOTE_KEY = 'tq_ai_quote';
+  var busy = false, currentText = '', TOKEN_KEY = 'tq_ms_token', QUOTE_KEY = 'tq_ai_quote';
 
   var TYPES = [
     { id: '通知', desc: '发布事项、传达要求', fields: ['事由', '主送机关', '正文要点', '落款单位'] },
@@ -79,9 +79,10 @@
       if (busy) return;
       $$('#wgForm input, #wgForm textarea').forEach(function (x) { x.value = ''; });
       $('#wgOut').innerHTML = '<div class="wg-out-empty">生成的公文会显示在这里，可直接复制或导出 Word。</div>';
+      currentText = '';
       $('#wgActions').hidden = true; status('已清空');
     };
-    $('#wgCopy').onclick = function () { copyText($('#wgOut').textContent); toast('全文已复制'); };
+    $('#wgCopy').onclick = function () { copyText(currentText || $('#wgOut').textContent); toast('全文已复制'); };
     $('#wgWord').onclick = exportWord;
     $('#gdToggle').onclick = function () {
       var b = $('#gdRefBody'), hide = !b.hidden;
@@ -121,9 +122,10 @@
 
   // ---------- 生成 ----------
   function systemPrompt(type) {
+    var fmt = window.TQGovFmt && window.TQGovFmt.SPEC ? window.TQGovFmt.SPEC : '';
     var base = '你是党政机关公文写作助手。请按 GB/T 9704-2012 与《党政机关公文处理工作条例》撰写一份《' + type + '》。' +
-      '要求：文种格式规范，标题、主送机关、正文、落款、日期齐全；序号用 一、（一）1.（1）；语言庄重严谨，避免口语和空泛套话；' +
-      '正文结构清晰、可直接套用；不要编造具体数据，凡用户未给出的数字与名称用规范占位（如 XXXX）并保留。';
+      '语言庄重严谨，避免口语和空泛套话；正文结构清晰、可直接套用；不要编造具体数据，凡用户未给出的数字与名称用规范占位（如 XXXX）并保留。' +
+      (fmt ? '\n' + fmt : '');
     if (type === '请示') base += '结尾用“妥否，请批复”。';
     else if (type === '报告') base += '结尾用“以上报告，请审阅”。';
     else if (type === '通知') base += '结尾用“特此通知”。';
@@ -166,35 +168,46 @@
     }).then(function (d) {
       var text = d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
       if (!text) throw new Error('模型未返回内容');
-      $('#wgOut').textContent = text;
+      currentText = text;
+      paintDoc(text);
       $('#wgActions').hidden = false;
-      $('#wgWords').textContent = text.length + ' 字';
-      status('生成完成：' + type + '（' + text.length + ' 字）');
+      $('#wgWords').textContent = text.length + ' 字 · 固定公文版式';
+      status('生成完成：' + type + '（' + text.length + ' 字，已套用固定排版格式）');
     }).catch(function (e) {
       $('#wgOut').textContent = '生成失败：' + e.message;
       status('生成失败：' + e.message);
     }).then(function () { busy = false; $('#wgGo').disabled = false; });
   }
 
+  // 按固定版式渲染预览（所见即所得）
+  function paintDoc(text) {
+    var host = $('#wgOut');
+    if (!host) return;
+    if (!window.TQGovFmt) { host.textContent = text; return; }
+    host.innerHTML = window.TQGovFmt.previewHtml(window.TQGovFmt.parse(text));
+  }
+
   function exportWord() {
-    var text = $('#wgOut').textContent || '';
+    var text = currentText;
     if (!text || /^(生成|正在)/.test(text)) { toast('请先生成公文'); return; }
-    var html = '<!doctype html><html><head><meta charset="utf-8"></head><body>' +
-      '<div style="font-family:SimSun,宋体;font-size:16pt;line-height:1.9">' +
-      text.split(/\n/).map(function (l) { return '<p>' + (esc(l) || '&nbsp;') + '</p>'; }).join('') +
-      '</div></body></html>';
-    var blob = new Blob(['\ufeff', html], { type: 'application/msword;charset=utf-8' });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = ((($$('#wgTypes .wg-type.on')[0] || {}).textContent || '公文') + '_' + new Date().toISOString().slice(0, 10) + '.doc');
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
-    toast('已导出 Word');
+    var type = ($$('#wgTypes .wg-type.on')[0] || {}).textContent || '公文';
+    var name = type + '_' + new Date().toISOString().slice(0, 10) + '.docx';
+    if (!window.TQGovFmt || !window.docx) { toast('排版组件未加载，请刷新页面'); return; }
+    try {
+      var parsed = window.TQGovFmt.parse(text);
+      window.TQGovFmt.buildDocx(parsed, { title: type }).then(function (blob) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = name;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+        toast('已按公文固定版式导出 Word');
+      }).catch(function (e) { toast('导出失败：' + e.message); });
+    } catch (e) { toast('导出失败：' + e.message); }
   }
 
   // ---------- 风格参考素材（保留检索/预览/引用，供回归与实用） ----------
   function load() {
-    fetch('govdoc/manifest.json?v=42').then(function (r) {
+    fetch('govdoc/manifest.json?v=46').then(function (r) {
       if (!r.ok) throw new Error('索引加载失败');
       return r.json();
     }).then(function (d) {
@@ -223,7 +236,7 @@
   }
   function openDoc(path) {
     activePath = path; drawList();
-    fetch('govdoc/' + encodeURI(path) + '?v=42').then(function (r) {
+    fetch('govdoc/' + encodeURI(path) + '?v=46').then(function (r) {
       if (!r.ok) throw new Error('读取失败'); return r.text();
     }).then(function (txt) { $('#gdText').textContent = txt; status('已打开参考素材（' + txt.length + ' 字）'); })
       .catch(function (e) { $('#gdText').textContent = '读取失败：' + e.message; });
