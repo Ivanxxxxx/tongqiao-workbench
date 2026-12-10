@@ -1533,3 +1533,25 @@ input.dp-input.editing{cursor:text;background-image:none!important;padding-right
   padding:3px 11px;font-size:11px;cursor:pointer;transition:all .16s;font-family:inherit}
 .ai-ck-btn:hover{border-color:var(--brand);color:var(--brand)}
 .ai-ck-btn:disabled{opacity:.55;cursor:default}
+
+/* v46 公文固定版式预览（模拟 A4 纸张；纸张/边框走主题令牌，文字为印刷墨色） */
+.wg-out{padding:14px}
+.gw-paper{background:var(--card);border:var(--border-w) solid var(--line);border-radius:var(--radius-xs);
+  box-shadow:0 2px 12px rgba(0,0,0,.06);margin:0 auto;max-width:760px;padding:38px 30px 30px;
+  box-sizing:border-box;color:#000}
+.gw-p{font-family:"仿宋_GB2312","FangSong",serif;font-size:16pt;line-height:28pt;
+  text-align:justify;margin:0;word-break:break-word}
+.gw-p.gw-blank{height:28pt;line-height:28pt}
+.gw-title{font-family:"方正小标宋简体","STZhongsong","SimSun",serif;font-size:22pt;
+  text-align:center;line-height:32pt;margin-bottom:28pt;font-weight:400}
+.gw-recipient{text-align:left;margin-bottom:0}
+.gw-h1{font-family:"黑体","SimHei",serif;text-indent:2em}
+.gw-h2{font-family:"楷体_GB2312","KaiTi",serif;text-indent:2em}
+.gw-h3{font-family:"仿宋_GB2312","FangSong",serif;font-weight:700;text-indent:2em}
+.gw-attach{text-align:left}
+.gw-sign{text-align:right;padding-right:4em}
+@media (max-width:720px){
+  .gw-paper{padding:20px 14px}
+  .gw-p{font-size:13pt;line-height:1.75}
+  .gw-title{font-size:17pt}
+}
