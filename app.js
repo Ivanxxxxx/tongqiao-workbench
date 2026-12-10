@@ -394,13 +394,13 @@
     overtime: ['native/overtime.js'],
     pdf: ['vendor/pdf/pdf.min.js', 'vendor/pdf/jspdf.umd.min.js', 'vendor/pdf/docx.umd.js', 'vendor/pdf/mammoth.browser.min.js', 'vendor/pdf/pptxgen.bundle.js', 'vendor/pdf/html2canvas.min.js', 'native/pdf.js'],
     ai: ['native/ai.js'],
-    govdoc: ['native/govdoc.js']
+    govdoc: ['vendor/pdf/docx.umd.js', 'native/govfmt.js', 'native/govdoc.js']
   };
   var nativeHosts = {};
   function loadScript(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=45';
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=46';
       s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
       document.head.appendChild(s);
     });
