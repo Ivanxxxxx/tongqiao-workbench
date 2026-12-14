@@ -1,4 +1,4 @@
-/* 统侨科工作台 · 公文生成器 v3（固定公文版式）
+/* 统侨科工作台 · 公文生成器 v4（固定版式 + 参考库检索）
  * 主功能：选文种 + 填要素 → 一键调用 AI 生成完整公文，可复制 / 导出 Word。
  * 素材库降级为「风格参考」抽屉：仍可检索、预览、引用，供生成时注入文风。
  * 用户输入要素原样拼进 user 消息；文种规范进 system prompt；不改用户填写的措辞。
@@ -7,6 +7,7 @@
   'use strict';
   var root = null, toast = null, items = [], cats = [], activeCat = '', keyword = '', activePath = '';
   var busy = false, currentText = '', TOKEN_KEY = 'tq_ms_token', QUOTE_KEY = 'tq_ai_quote';
+  var uploads = [], picked = [];
 
   var TYPES = [
     { id: '通知', desc: '发布事项、传达要求', fields: ['事由', '主送机关', '正文要点', '落款单位'] },
@@ -63,14 +64,21 @@
         '</section>' +
 
         '<aside class="wg-ref">' +
-          '<div class="wg-ref-h">风格参考素材 <button class="ot-btn ghost wg-ref-toggle" id="gdToggle">收起</button></div>' +
+          '<div class="wg-ref-h">参考库 <button class="ot-btn ghost wg-ref-toggle" id="gdToggle">收起</button></div>' +
           '<div class="wg-ref-body" id="gdRefBody">' +
-            '<div class="gd-bar"><input id="gdSearch" placeholder="搜索范文，如：统战 / 半年总结 / 通知" /></div>' +
+            '<div class="gd-bar"><input id="gdSearch" placeholder="搜标题或正文，如：统战 / 总结 / 通知" /></div>' +
+            '<div class="wg-mini gd-refstat" id="gdRefStat">内置 0 份</div>' +
+            '<div class="gd-upload" id="gdUploadBox">' +
+              '<label class="ot-btn ghost gd-uplabel">＋ 上传参考文件' +
+                '<input type="file" id="gdFiles" multiple accept=".doc,.docx,.pdf,.txt,.md,.markdown,.csv,.json" hidden /></label>' +
+              '<span class="wg-mini">docx / pdf / txt / md，单个≤8MB</span>' +
+            '</div>' +
+            '<div class="gd-picked" id="gdPicked"></div>' +
             '<div class="gd-body"><div class="gd-list" id="gdList"></div><div class="gd-view"><pre id="gdText">选择左侧素材查看内容</pre></div></div>' +
             '<button class="ot-btn primary gd-quote" id="gdQuote">引用为本次文风</button>' +
             '<div class="wg-mini" id="wgQuoteTip">未引用素材</div>' +
           '</div>' +
-          '<div class="wg-mini wg-ref-note">引用后，素材仅作为文风参考进系统提示词，不改你填写的要素。</div>' +
+          '<div class="wg-mini wg-ref-note">勾选多篇后生成：按文种和关键词从参考库检索相关段落注入提示词；上传的文件只存本机浏览器，不上传云端。</div>' +
         '</aside>' +
       '</div>';
 
@@ -90,10 +98,14 @@
     };
     $('#gdSearch').oninput = function () { keyword = this.value.trim(); drawList(); };
     $('#gdQuote').onclick = quoteCurrent;
+    $('#gdFiles').onchange = onFiles;
 
     drawTypes();
     selectType('通知');
+    uploads = window.TQGovRef ? window.TQGovRef.loadUploads() : [];
+    picked = window.TQGovRef ? window.TQGovRef.loadPicked() : [];
     load();
+    drawPicked();
     showQuoteTip();
   }
 
@@ -130,10 +142,29 @@
     else if (type === '报告') base += '结尾用“以上报告，请审阅”。';
     else if (type === '通知') base += '结尾用“特此通知”。';
     else if (type === '函') base += '结尾用“特此函复”或“盼予函复”。';
+    // 参考库：勾选的多篇材料按相关度检索片段注入（内置素材 + 用户上传文件）
+    var refs = [];
+    if (window.TQGovRef) {
+      var all = items.concat(uploads);
+      var byPath = {};
+      all.forEach(function (x) { byPath[x.path] = x; });
+      picked.forEach(function (p) { if (byPath[p]) refs.push(byPath[p]); });
+      var query = collectedQuery();
+      if (refs.length) {
+        var ctx = window.TQGovRef.buildContext(refs, query, type, window.TQGovRef.CHAR_BUDGET);
+        if (ctx) base += '\n\n【参考资料库】以下是从你勾选的 ' + refs.length + ' 份材料中检索出的相关段落。可参考其中的事实、数据、表述口径与行文风格；不得虚构未给出的具体数据，不要整段照抄。\n' + ctx;
+      }
+    }
+    // 兼容旧的单篇引用（老回归依赖）
     var q = null;
     try { q = JSON.parse(localStorage.getItem(QUOTE_KEY) || 'null'); } catch (e) {}
     if (q && q.text) base += '\n\n【文风参考】《' + q.title + '》，学习其结构、措辞与开头结尾方式，但不要照抄内容和具体事实。\n' + q.text.slice(0, 8000);
     return base;
+  }
+  // 用已填要素作为检索词，让参考库挑出真正相关的段落
+  function collectedQuery() {
+    var vals = formValues();
+    return Object.keys(vals).map(function (k) { return vals[k]; }).filter(Boolean).join(' ') || keyword;
   }
   function userPrompt(type, vals) {
     var lines = ['请撰写《' + type + '》，以下是我已填写的要素，请原样作为事实依据，不要改写或删除：'];
@@ -150,18 +181,20 @@
     var model = $('#wgModel').value, tk = token();
     busy = true; $('#wgGo').disabled = true;
     $('#wgOut').innerHTML = '<div class="wg-out-empty">正在生成，请稍候…</div>';
-    status('正在用 ' + model + ' 生成《' + type + '》…');
-    var messages = [
-      { role: 'system', content: systemPrompt(type) },
-      { role: 'user', content: userPrompt(type, vals) }
-    ];
-    var url = 'https://api-inference.modelscope.cn/v1/chat/completions';
-    var headers = { 'Content-Type': 'application/json' };
-    if (tk) headers['Authorization'] = 'Bearer ' + tk;
-    else url = msApi('v1/chat/completions'); // 云端服务端 Token 兜底，用户免填
-    fetch(url, {
-      method: 'POST', headers: headers,
-      body: JSON.stringify({ model: model, messages: messages, stream: false, temperature: 0.5 })
+    status(picked.length ? '正在检索 ' + picked.length + ' 份参考资料…' : '正在用 ' + model + ' 生成《' + type + '》…');
+    ensurePickedText().then(function () {
+      var messages = [
+        { role: 'system', content: systemPrompt(type) },
+        { role: 'user', content: userPrompt(type, vals) }
+      ];
+      var url = 'https://api-inference.modelscope.cn/v1/chat/completions';
+      var headers = { 'Content-Type': 'application/json' };
+      if (tk) headers['Authorization'] = 'Bearer ' + tk;
+      else url = msApi('v1/chat/completions'); // 云端服务端 Token 兜底，用户免填
+      return fetch(url, {
+        method: 'POST', headers: headers,
+        body: JSON.stringify({ model: model, messages: messages, stream: false, temperature: 0.5 })
+      });
     }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error('HTTP ' + r.status + ' ' + String(t).slice(0, 120)); });
       return r.json();
@@ -207,7 +240,7 @@
 
   // ---------- 风格参考素材（保留检索/预览/引用，供回归与实用） ----------
   function load() {
-    fetch('govdoc/manifest.json?v=46').then(function (r) {
+    fetch('govdoc/manifest.json?v=47').then(function (r) {
       if (!r.ok) throw new Error('索引加载失败');
       return r.json();
     }).then(function (d) {
@@ -219,27 +252,90 @@
       drawList();
     }).catch(function (e) { status('素材索引加载失败：' + e.message); });
   }
+  function allItems() { return items.concat(uploads); }
   function visible() {
-    return items.filter(function (x) {
+    return allItems().filter(function (x) {
       if (activeCat && x.cat !== activeCat) return false;
       if (!keyword) return true;
       var k = keyword.toLowerCase();
-      return (x.title + ' ' + x.cat + ' ' + x.path).toLowerCase().indexOf(k) >= 0;
+      // 上传文件有 text 可以直接搜正文；内置素材只搜标题/分类/路径（正文按需加载）
+      var hay = (x.title + ' ' + x.cat + ' ' + x.path + ' ' + (x.text || '')).toLowerCase();
+      return hay.indexOf(k) >= 0;
     });
   }
   function drawList() {
     $('#gdList').innerHTML = visible().slice(0, 300).map(function (x) {
-      return '<button class="gd-item' + (activePath === x.path ? ' on' : '') + '" data-path="' + esc(x.path) + '">' +
+      var on = picked.indexOf(x.path) >= 0 ? ' picked' : '';
+      return '<button class="gd-item' + (activePath === x.path ? ' on' : '') + on + '" data-path="' + esc(x.path) + '">' +
+        '<span class="gd-chk">' + (on ? '✓' : '') + '</span>' +
         '<b>' + esc(x.title) + '</b><i>' + esc(x.cat) + '</i></button>';
     }).join('') || '<div class="gd-empty">没有匹配素材</div>';
-    $$('#gdList .gd-item').forEach(function (b) { b.onclick = function () { openDoc(b.getAttribute('data-path')); }; });
+    $$('#gdList .gd-item').forEach(function (b) { b.onclick = function () { togglePick(b.getAttribute('data-path')); }; });
+    if ($('#gdRefStat')) $('#gdRefStat').textContent = '内置 ' + items.length + ' 份 · 我的文件 ' + uploads.length + ' 份 · 已勾选 ' + picked.length + ' 份';
   }
-  function openDoc(path) {
-    activePath = path; drawList();
-    fetch('govdoc/' + encodeURI(path) + '?v=46').then(function (r) {
+  function togglePick(path) {
+    var i = picked.indexOf(path);
+    if (i >= 0) picked.splice(i, 1); else picked.push(path);
+    window.TQGovRef && window.TQGovRef.savePicked(picked);
+    activePath = path;
+    drawList(); drawPicked();
+    previewDoc(path); // 点击时预览正文，但不会覆盖文风引用
+  }
+  function drawPicked() {
+    var host = $('#gdPicked'); if (!host) return;
+    if (!picked.length) { host.innerHTML = '<span class="wg-mini">勾选多篇材料，生成时按相关度检索使用</span>'; return; }
+    var map = {}; allItems().forEach(function (x) { map[x.path] = x; });
+    host.innerHTML = picked.map(function (p) {
+      var it = map[p]; if (!it) return '';
+      return '<span class="gd-chip">' + esc(it.title) + '<b data-rm="' + esc(p) + '">×</b></span>';
+    }).join('');
+    $$('#gdPicked b[data-rm]').forEach(function (b) {
+      b.onclick = function (e) {
+        e.stopPropagation();
+        var p = b.getAttribute('data-rm');
+        picked = picked.filter(function (x) { return x !== p; });
+        window.TQGovRef && window.TQGovRef.savePicked(picked);
+        if (p.indexOf('upload:') === 0 && window.TQGovRef) {
+          uploads = window.TQGovRef.removeUpload(p);
+        }
+        drawList(); drawPicked();
+      };
+    });
+  }
+  function previewDoc(path) {
+    var it = allItems().filter(function (x) { return x.path === path; })[0];
+    if (!it) return;
+    if (it.text != null) { $('#gdText').textContent = it.text; status('已打开《' + it.title + '》（' + it.text.length + ' 字）'); return; }
+    fetch('govdoc/' + encodeURI(path) + '?v=47').then(function (r) {
       if (!r.ok) throw new Error('读取失败'); return r.text();
-    }).then(function (txt) { $('#gdText').textContent = txt; status('已打开参考素材（' + txt.length + ' 字）'); })
-      .catch(function (e) { $('#gdText').textContent = '读取失败：' + e.message; });
+    }).then(function (txt) {
+      it.text = txt; // 缓存正文，供检索注入使用
+      $('#gdText').textContent = txt; status('已打开参考素材（' + txt.length + ' 字）');
+    }).catch(function (e) { $('#gdText').textContent = '读取失败：' + e.message; });
+  }
+  // 生成前确保勾选的内置素材都有正文（未预览过的要现取）
+  function ensurePickedText() {
+    var map = {}; allItems().forEach(function (x) { map[x.path] = x; });
+    var jobs = picked.filter(function (p) { return map[p] && map[p].text == null && p.indexOf('upload:') !== 0; })
+      .map(function (p) {
+        return fetch('govdoc/' + encodeURI(p) + '?v=47').then(function (r) { return r.ok ? r.text() : ''; })
+          .then(function (t) { map[p].text = t; }).catch(function () {});
+      });
+    return Promise.all(jobs);
+  }
+  function onFiles(e) {
+    var files = e.target.files; if (!files || !files.length) return;
+    if (!window.TQGovRef) { toast('参考库未加载'); return; }
+    status('正在解析 ' + files.length + ' 个文件…');
+    window.TQGovRef.addFiles(files).then(function (recs) {
+      e.target.value = '';
+      uploads = window.TQGovRef.loadUploads();
+      recs.forEach(function (r) { if (picked.indexOf(r.path) < 0) picked.push(r.path); });
+      window.TQGovRef.savePicked(picked);
+      drawList(); drawPicked();
+      toast('已加入 ' + recs.length + ' 份参考文件');
+      status('已加入 ' + recs.length + ' 份参考文件，共 ' + uploads.length + ' 份本地文件');
+    }).catch(function (err) { toast(err.message); status('解析失败：' + err.message); e.target.value = ''; });
   }
   function quoteCurrent() {
     var text = $('#gdText').textContent || '';
