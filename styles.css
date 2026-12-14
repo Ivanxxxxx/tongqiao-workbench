@@ -1611,15 +1611,53 @@ textarea#plPrompt,textarea#plInput{width:100%;box-sizing:border-box;font-size:12
   .pl-list{max-height:220px}
 }
 
-/* v49 公文写作融合提示词库：右侧主区里的素材抽屉与版式预览适配 */
-.pl-main .gd-body{grid-template-columns:minmax(180px,300px) minmax(0,1fr);min-height:0}
-.pl-main .gd-list{max-height:230px}
-.pl-main .gd-view pre{min-height:0;max-height:230px}
-.pl-main .wg-out{padding:0}
-.pl-main .pl-prompt-box textarea{min-height:96px}
-.pl-main .gd-refstat{display:block;margin:8px 0}
+/* ===== v50 公文写作：对话式 + 独立拖拽上传 ===== */
+.gdv-wrap{align-items:start}
+.gdv-main{display:flex;flex-direction:column;gap:14px}
+.gdv-block{border:var(--border-w) solid var(--line);border-radius:var(--radius-s);padding:12px 13px;background:var(--bg)}
+.gdv-block-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.gdv-block-h b{font-size:12.5px;font-weight:800;color:var(--txt)}
+.gdv-main .pl-prompt-box textarea{min-height:64px}
+/* 拖拽上传区 */
+.gdv-drop{position:relative;border:1.5px dashed var(--line);border-radius:var(--radius-s);background:var(--card);
+  padding:16px 12px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
+.gdv-drop:hover{border-color:var(--brand);background:var(--card-2)}
+.gdv-drop.over{border-color:var(--brand);background:var(--bg-soft);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--brand) 18%,transparent)}
+.gdv-drop-ico{width:34px;height:34px;margin:0 auto 6px;border-radius:50%;display:grid;place-items:center;
+  font-size:22px;line-height:1;color:var(--brand);background:var(--bg-soft)}
+.gdv-drop-txt{font-size:12.5px;font-weight:700;color:var(--txt)}
+.gdv-drop-txt span{color:var(--brand)}
+.gdv-drop-sub{font-size:10.5px;color:var(--muted);margin-top:4px}
+.gdv-files{margin-top:9px;min-height:18px}
+.gdv-file{background:var(--card);border-color:var(--line)}
+/* 对话区 */
+.gdv-chat{flex:1;min-height:200px;max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:12px;
+  border:var(--border-w) solid var(--line);border-radius:var(--radius-s);padding:14px;background:var(--card)}
+.gdv-empty{margin:auto;text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--muted);padding:24px 10px}
+.gdv-empty-ico{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-size:20px;font-weight:800;
+  color:var(--card);background:linear-gradient(135deg,var(--brand) 0%,var(--brand-d) 100%);box-shadow:var(--shadow)}
+.gdv-empty b{font-size:13px;color:var(--txt)}
+.gdv-empty span{font-size:11.5px;line-height:1.6;max-width:380px}
+.gdv-msg{display:flex;gap:9px;max-width:92%}
+.gdv-msg.user{align-self:flex-end;flex-direction:row-reverse}
+.gdv-tag{flex:none;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:10px;font-weight:800;
+  border:var(--border-w) solid var(--line);background:var(--bg-soft);color:var(--brand-d)}
+.gdv-msg.user .gdv-tag{background:var(--brand);border-color:var(--brand);color:var(--card)}
+.gdv-bubble{padding:9px 12px;border-radius:var(--radius-s);font-size:12.5px;line-height:1.7;
+  border:var(--border-w) solid var(--line);white-space:pre-wrap;word-break:break-word}
+.gdv-msg.user .gdv-bubble{background:var(--bg-soft);box-shadow:inset -3px 0 0 var(--brand)}
+.gdv-msg.bot .gdv-bubble{background:var(--bg)}
+.gdv-doc{white-space:normal;padding:0;overflow:hidden}
+.gdv-err{color:var(--warn);border-color:var(--warn)}
+/* 输入区 */
+.gdv-compose{border:var(--border-w) solid var(--line);border-radius:var(--radius-s);background:var(--card);padding:10px;box-shadow:var(--shadow)}
+.gdv-compose textarea{width:100%;box-sizing:border-box;border:0;background:transparent;color:var(--txt);resize:vertical;
+  font-size:13px;line-height:1.7;padding:4px 4px 8px;outline:none}
+.gdv-compose textarea::placeholder{color:var(--muted)}
+.gdv-compose-bar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;border-top:var(--border-w) solid var(--line);padding-top:9px}
+.gdv-compose-bar .cv-opt{margin:0}
+.gdv-send{margin-left:auto;min-width:96px}
 @media (max-width:880px){
-  .pl-main .gd-body{grid-template-columns:1fr}
-  .pl-main .gd-list{max-height:180px}
-  .pl-main .gd-view pre{max-height:200px}
+  .gdv-chat{max-height:none;min-height:180px}
+  .gdv-send{margin-left:0}
 }
