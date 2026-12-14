@@ -52,7 +52,7 @@
     root.innerHTML =
       '<div class="cv-hero"><div><div class="ot-kicker">公文写作</div><h2>选提示词、填要素，一键成文</h2>' +
       '<p>左侧挑一条写作提示词当本次风格要求，AI 按 GB/T 9704 固定版式生成公文全文；可复制，也可导出 Word 继续改。</p></div>' +
-      '<div class="cv-badge" id="gdCount">加载中…</div></div>' +
+      '<div class="cv-badge" id="gdCount">' + allPrompts().length + ' 条提示词</div></div>' +
 
       '<div class="pl-wrap">' +
         '<aside class="pl-side">' +
