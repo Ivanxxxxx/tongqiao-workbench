@@ -28,7 +28,8 @@
     { id: 'seating', name: '宴席排座', cat: '业务工具', desc: '名单导入、四种场景一键排位、导出 PNG 与座位清单 Excel', icon: '🍽', color: '#0d9488', type: 'module', path: 'modules/seating/index.html', group: '常用工具', show: true, pinned: true },
     { id: 'pdf', name: '格式转换', cat: '效率工具', desc: 'PDF 与 Word / PPT / 图片互转，本机处理不上传', icon: '转', color: '#8b6fc0', type: 'native', native: 'pdf', path: '', group: '常用工具', show: true, pinned: true },
     { id: 'ai', name: 'AI 助手', cat: 'AI 工具', desc: '接魔搭实时模型列表，分类选模型，对话写公文/改材料/生图', icon: '✦', color: '#d946a6', type: 'native', native: 'ai', path: '', group: '常用工具', show: true, pinned: true },
-    { id: 'govdoc', name: '公文写作', cat: 'AI 工具', desc: '选文种、填要素，一键生成规范公文全文，可导出 Word；附风格参考素材', icon: '文', color: '#c65b85', type: 'native', native: 'govdoc', path: '', group: '常用工具', show: true, pinned: false }
+    { id: 'govdoc', name: '公文写作', cat: 'AI 工具', desc: '选文种、填要素，一键生成规范公文全文，可导出 Word；附风格参考素材', icon: '文', color: '#c65b85', type: 'native', native: 'govdoc', path: '', group: '常用工具', show: true, pinned: false },
+    { id: 'promptlib', name: '提示词库', cat: 'AI 工具', desc: '全网分类提示词：公文写作/润色/去AI味/小红书，可新增、可上传文件做参考', icon: '词', color: '#b06fd0', type: 'native', native: 'promptlib', path: '', group: '常用工具', show: true, pinned: false }
   ];
   // 老配置升级：v9 的加班是 iframe、没有 PDF 工具；首次加载时原地迁移，不丢用户排序
   function migrateTools(list) {
@@ -39,6 +40,7 @@
     if (!byId.pdf) list.push(JSON.parse(JSON.stringify(DEFAULT_TOOLS[2])));
     if (!byId.ai) list.push(JSON.parse(JSON.stringify(DEFAULT_TOOLS[3])));
     if (!byId.govdoc) list.push(JSON.parse(JSON.stringify(DEFAULT_TOOLS[4])));
+    if (!byId.promptlib) list.push(JSON.parse(JSON.stringify(DEFAULT_TOOLS[5])));
     return list;
   }
   // 首页卡片布局：order=顺序（结算卡默认放最后），size=宽度(4/6/8/12栅格)，hidden=隐藏
@@ -394,13 +396,14 @@
     overtime: ['native/overtime.js'],
     pdf: ['vendor/pdf/pdf.min.js', 'vendor/pdf/jspdf.umd.min.js', 'vendor/pdf/docx.umd.js', 'vendor/pdf/mammoth.browser.min.js', 'vendor/pdf/pptxgen.bundle.js', 'vendor/pdf/html2canvas.min.js', 'native/pdf.js'],
     ai: ['native/ai.js'],
-    govdoc: ['vendor/pdf/docx.umd.js', 'native/govfmt.js', 'native/govref.js', 'native/govdoc.js']
+    govdoc: ['vendor/pdf/docx.umd.js', 'native/govfmt.js', 'native/govref.js', 'native/govdoc.js'],
+    promptlib: ['native/promptlib-data.js', 'native/govref.js', 'native/promptlib.js']
   };
   var nativeHosts = {};
   function loadScript(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=47';
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=48';
       s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
       document.head.appendChild(s);
     });
@@ -409,7 +412,7 @@
     return seq.reduce(function (p, src) { return p.then(function () { return loadScript(src); }); }, Promise.resolve());
   }
   function renderNative(id, host) {
-    var API_NAME = { overtime: 'TQNativeOvertime', pdf: 'TQNativePdf', ai: 'TQNativeAI', govdoc: 'TQNativeGovDoc' };
+    var API_NAME = { overtime: 'TQNativeOvertime', pdf: 'TQNativePdf', ai: 'TQNativeAI', govdoc: 'TQNativeGovDoc', promptlib: 'TQNativePromptLib' };
     var api = window[API_NAME[id]];
     if (!api) return;
     host.innerHTML = '';
@@ -432,7 +435,7 @@
     var box = $('#toolFrames');
     var target = null, nativeApi = null, isNative = tool.type === 'native' && NATIVE_SCRIPTS[tool.native];
     if (isNative) {
-      nativeApi = window[{ overtime: 'TQNativeOvertime', pdf: 'TQNativePdf', ai: 'TQNativeAI', govdoc: 'TQNativeGovDoc' }[tool.native]];
+      nativeApi = window[{ overtime: 'TQNativeOvertime', pdf: 'TQNativePdf', ai: 'TQNativeAI', govdoc: 'TQNativeGovDoc', promptlib: 'TQNativePromptLib' }[tool.native]];
       target = nativeHosts[tool.id];
       if (!target) {
         target = document.createElement('div');
@@ -1914,7 +1917,7 @@
       $$('.tool-edit-item button[data-del]').forEach(function (btn) {
         btn.onclick = function () {
           var i = +btn.getAttribute('data-del');
-          if (['overtime', 'seating', 'pdf'].indexOf(cfg.tools[i].id) >= 0) { toast('内置功能不能删除'); return; }
+          if (['overtime', 'seating', 'pdf', 'ai', 'govdoc', 'promptlib'].indexOf(cfg.tools[i].id) >= 0) { toast('内置功能不能删除'); return; }
           cfg.tools.splice(i, 1); save(); renderTab('tools'); toast('已移除');
         };
       });
