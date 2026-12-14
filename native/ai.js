@@ -11,7 +11,7 @@
   var proxyOK = false, modelTime = 0, modelPage = 0, balance = null;
   var PAGE = 8;
 
-  var TOKEN_KEY = 'tq_ms_token', MODEL_KEY = 'tq_ms_models_cache', HIST_KEY = 'tq_ai_history', QUOTE_KEY = 'tq_ai_quote';
+  var TOKEN_KEY = 'tq_ms_token', MODEL_KEY = 'tq_ms_models_cache', HIST_KEY = 'tq_ai_history';
   var API = 'https://api-inference.modelscope.cn/v1';
   var BAL_URL = 'https://www.modelscope.cn/openapi/v1/magicubes/balance';
   var CATS = [
@@ -67,7 +67,7 @@
     root.innerHTML =
       '<div class="cv-hero">' +
         '<div class="cv-hero-main"><div class="ot-kicker">AI 助手 · 魔搭</div><h2>选模型，直接对话</h2>' +
-        '<p>输入什么就发什么，一字不改。公文素材只作参考进系统提示词，不改你的输入。</p></div>' +
+        '<p>输入什么就发什么，一字不改。公文写作请到「公文写作」工具，可按固定版式导出 Word。</p></div>' +
         '<div class="cv-hero-side">' +
           '<div class="ai-mbalance" id="aiBalance"><span class="ai-dot"></span><span class="ai-bal-label">魔粒余额</span>' +
           '<b id="aiBalNum">—</b><span class="ai-bal-unit" id="aiBalUnit">加载中</span></div>' +
@@ -91,10 +91,7 @@
               '<option value="gov">公文写作（GB/T 9704）</option><option value="plain">通用助手</option>' +
               '<option value="polish">材料润色</option><option value="image">图片提示词</option>' +
             '</select></label>' +
-            '<button class="ot-btn ghost" id="aiQuoteBtn">引用素材</button>' +
-            '<button class="ot-btn ghost" id="aiClearQuote">清除引用</button>' +
           '</div>' +
-          '<div class="ai-quote" id="aiQuote"></div>' +
           '<div class="ai-chat" id="aiChat"></div>' +
           '<div class="ai-compose">' +
             '<textarea id="aiInput" rows="2" placeholder="输入你想让模型做的事；你写什么，模型就收到什么。Enter 发送，Shift+Enter 换行。"></textarea>' +
@@ -126,15 +123,12 @@
     $('#aiModelSearch').oninput = function () { modelPage = 0; drawModels(); };
     $('#aiSend').onclick = send;
     $('#aiClear').onclick = function () { if (busy) return; $('#aiChat').innerHTML = ''; saveHistory([]); status('对话已清空'); };
-    $('#aiQuoteBtn').onclick = showQuote;
-    $('#aiClearQuote').onclick = function () { try { localStorage.removeItem(QUOTE_KEY); } catch (e) {} showQuote(); toast('已清除引用'); };
     $('#aiInput').onkeydown = function (e) {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
     };
 
     drawCats();
     loadHistory();
-    showQuote();
     loadModels(false);
     loadBalance(false);
     msFetch('health').then(function (r) { return r.ok && /json/.test(r.headers.get('content-type') || ''); }).then(function (ok) {
@@ -320,22 +314,14 @@
     });
   }
 
-  function showQuote() {
-    var q = null;
-    try { q = JSON.parse(localStorage.getItem(QUOTE_KEY) || 'null'); } catch (e) {}
-    $('#aiQuote').innerHTML = q
-      ? '<span class="ai-quote-on">已引用</span>《' + esc(q.title) + '》· ' + q.text.length + ' 字（进系统提示词，不改你的输入）'
-      : '<span class="ai-quote-off">未引用素材</span> · 写公文时可从「公文写作」工具引用范文作风格参考。';
-  }
+  // 保留 onShow 回调兼容（素材库引用入口已随 v50 移除，无需再做状态回读）
+  function showQuote() {}
   function systemPrompt() {
     var v = $('#aiSystem').value, base = '';
-    if (v === 'gov') base = '你是党政机关公文写作助手。严格遵循 GB/T 9704-2012：序号一、（一）1.（1）；语言庄重严谨，避免口语化和空泛套话；先给可用大纲，再给全文；结尾按文种规范（请示“妥否，请批复”、报告“以上报告，请审阅”、通知“特此通知”）。写作前参考用户提供的素材结构、措辞和开头结尾模式。';
+    if (v === 'gov') base = '你是党政机关公文写作助手。严格遵循 GB/T 9704-2012：序号一、（一）1.（1）；语言庄重严谨，避免口语化和空泛套话；先给可用大纲，再给全文；结尾按文种规范（请示“妥否，请批复”、报告“以上报告，请审阅”、通知“特此通知”）。';
     else if (v === 'polish') base = '你是政务材料润色助手。保留原意、事实、数字和固定政治表述，只优化结构、句式和节奏；不要杜撰数据，不要删掉关键信息。';
     else if (v === 'image') base = '你是图片生成提示词助手。把用户需求改写成清晰、可执行的中文/英文提示词，说明主体、构图、风格、光线、画面比例和需要避免出现的内容。';
     else base = '你是有帮助的中文助手，回答直接、准确、结构清楚。';
-    var q = null;
-    try { q = JSON.parse(localStorage.getItem(QUOTE_KEY) || 'null'); } catch (e) {}
-    if (q && q.text) base += '\n\n【参考素材】《' + q.title + '》\n' + q.text.slice(0, 10000);
     return base;
   }
 
