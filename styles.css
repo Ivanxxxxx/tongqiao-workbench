@@ -1555,3 +1555,20 @@ input.dp-input.editing{cursor:text;background-image:none!important;padding-right
   .gw-p{font-size:13pt;line-height:1.75}
   .gw-title{font-size:17pt}
 }
+
+/* v47 公文参考库：上传 / 勾选 / 已选 */
+.gd-refstat{display:block;margin:2px 0 8px;line-height:1.5}
+.gd-upload{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 0;border-bottom:var(--border-w) solid var(--line);margin-bottom:8px}
+.gd-uplabel{position:relative;cursor:pointer;padding:5px 10px!important;font-size:11px!important;display:inline-flex;align-items:center}
+.gd-picked{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px;min-height:20px}
+.gd-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;font-size:11px;line-height:1.4;
+  background:var(--bg);border:var(--border-w) solid var(--line);border-radius:999px;padding:2px 7px 2px 9px;color:var(--txt)}
+.gd-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gd-chip b{cursor:pointer;font-weight:700;color:var(--muted);padding:0 2px}
+.gd-chip b:hover{color:var(--brand)}
+.gd-item{position:relative;text-align:left!important}
+.gd-item .gd-chk{position:absolute;right:8px;top:8px;width:15px;height:15px;line-height:15px;text-align:center;
+  border:1px solid var(--line);border-radius:4px;font-size:10px;color:var(--card)}
+.gd-item.picked{border-color:var(--brand)}
+.gd-item.picked .gd-chk{background:var(--brand);border-color:var(--brand);color:var(--card)}
+.gd-item.picked b{padding-right:18px}
