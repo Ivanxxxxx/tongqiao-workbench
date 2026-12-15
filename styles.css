@@ -1661,3 +1661,73 @@ textarea#plPrompt,textarea#plInput{width:100%;box-sizing:border-box;font-size:12
   .gdv-chat{max-height:none;min-height:180px}
   .gdv-send{margin-left:0}
 }
+
+/* ===== v51 选号参考：双彩分布 / 推荐 / 八字（全令牌化） ===== */
+.lt-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:14px}
+.lt-tabs{display:flex;gap:6px;background:var(--bg-soft);border:var(--border-w) solid var(--line);border-radius:999px;padding:4px}
+.lt-tab{border:0;background:transparent;color:var(--muted);font-size:12.5px;font-weight:700;padding:6px 18px;border-radius:999px;cursor:pointer}
+.lt-tab.on{background:var(--card);color:var(--brand);box-shadow:var(--shadow)}
+.lt-bar-r{display:flex;align-items:center;gap:8px}
+.lt-bar-r select{border:var(--border-w) solid var(--line);background:var(--card);color:var(--txt);border-radius:var(--radius-xs);padding:6px 9px;font-size:12px}
+.lt-note{font-size:11px;color:var(--muted);line-height:1.6;margin:10px 0 2px;padding:8px 11px;background:var(--bg-soft);border-radius:var(--radius-xs);border-left:3px solid var(--brand)}
+.lt-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;margin-top:12px;align-items:start}
+.lt-card{background:var(--card);border:var(--border-w) solid var(--line);border-radius:var(--radius);padding:15px;min-width:0}
+.lt-hist{grid-column:1 / -1}
+.lt-card-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:11px}
+.lt-card-h b{font-size:13px;font-weight:800;color:var(--txt)}
+.lt-strategy{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.lt-st{padding:5px 11px!important;font-size:11.5px!important;border-radius:999px!important}
+.lt-st.on{background:var(--brand);border-color:var(--brand);color:var(--card);font-weight:700}
+.lt-bazi{border:var(--border-w) solid var(--line);border-radius:var(--radius-xs);margin-bottom:11px;background:var(--bg)}
+.lt-bazi summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--txt);padding:9px 11px;list-style:none}
+.lt-bazi summary::-webkit-details-marker{display:none}
+.lt-bazi summary::before{content:'▸ ';color:var(--brand)}
+.lt-bazi[open] summary::before{content:'▾ '}
+.lt-bazi-body{padding:0 11px 11px}
+.lt-bazi-row{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:9px}
+.lt-bazi-row .wg-field span{font-size:11px}
+.lt-bazi-row input{padding:6px 8px;font-size:12px}
+.lt-bazi-out{font-size:11.5px;line-height:1.7;color:var(--muted);margin-top:9px}
+.lt-pillars{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:7px}
+.lt-pillar{display:inline-flex;flex-direction:column;align-items:center;min-width:40px;border:var(--border-w) solid var(--line);border-radius:var(--radius-xs);padding:4px 7px;background:var(--card)}
+.lt-pillar b{font-size:13px;color:var(--txt)}
+.lt-pillar i{font-style:normal;font-size:10px;color:var(--brand)}
+.lt-favor{font-size:12px;color:var(--txt);margin:5px 0}
+.lt-favor b{color:var(--brand)}
+.lt-actions{display:flex;gap:8px;margin-bottom:12px}
+.lt-results{display:flex;flex-direction:column;gap:9px;min-height:80px}
+.lt-result{border:var(--border-w) solid var(--line);border-radius:var(--radius-xs);padding:10px;background:var(--bg)}
+.lt-result-h{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:7px}
+.lt-result-h b{font-size:12px;color:var(--txt)}
+.lt-result-nums,.lt-nums{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.lt-ball{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;
+  border:var(--border-w) solid var(--line);background:var(--card);color:var(--txt)}
+.lt-ball.f{background:color-mix(in srgb,var(--brand) 12%,var(--card));border-color:color-mix(in srgb,var(--brand) 30%,var(--line));color:var(--brand-d)}
+.lt-ball.r{background:color-mix(in srgb,var(--brand) 14%,var(--card));border-color:color-mix(in srgb,var(--brand) 32%,var(--line));color:var(--brand-d)}
+.lt-ball.b{background:color-mix(in srgb,var(--brand) 82%,var(--card));border-color:var(--brand);color:var(--card)}
+.lt-sep{font-style:normal;color:var(--muted);margin:0 3px;font-size:13px}
+.lt-subtabs{display:flex;gap:6px;margin-bottom:9px}
+.lt-sub{border:var(--border-w) solid var(--line);background:var(--card);color:var(--muted);border-radius:var(--radius-xs);padding:4px 11px;font-size:11px;cursor:pointer}
+.lt-sub.on{background:var(--brand);border-color:var(--brand);color:var(--card);font-weight:700}
+.lt-dist{max-height:260px;overflow:auto;padding-right:3px}
+.lt-bars{display:flex;flex-direction:column;gap:3px}
+.lt-bar-item{display:flex;align-items:center;gap:6px;font-size:11px}
+.lt-bar-n{width:22px;text-align:right;color:var(--txt);font-variant-numeric:tabular-nums;flex:none}
+.lt-bar-track{flex:1;height:9px;border-radius:5px;background:var(--line-2);overflow:hidden}
+.lt-bar-track i{display:block;height:100%;border-radius:5px;background:var(--brand);opacity:.55}
+.lt-bar-item.hot .lt-bar-track i{background:var(--brand);opacity:1}
+.lt-bar-item.cold .lt-bar-track i{background:var(--muted);opacity:.7}
+.lt-bar-v{width:20px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+.lt-summary{margin-top:11px;padding-top:10px;border-top:var(--border-w) solid var(--line);display:flex;flex-direction:column;gap:6px}
+.lt-chips{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.lt-mini{display:inline-grid;place-items:center;min-width:24px;height:22px;padding:0 5px;border-radius:6px;font-size:11px;font-weight:700;
+  border:var(--border-w) solid var(--line);background:var(--bg)}
+.lt-mini.hot{color:var(--brand-d);border-color:var(--brand)}
+.lt-mini.cold{color:var(--muted)}
+.lt-list{max-height:300px;overflow:auto;display:flex;flex-direction:column;gap:5px}
+.lt-row{display:flex;align-items:center;gap:9px;padding:7px 9px;border:var(--border-w) solid var(--line);border-radius:var(--radius-xs);background:var(--bg);flex-wrap:wrap}
+.lt-issue{font-size:11px;font-weight:800;color:var(--brand-d);font-variant-numeric:tabular-nums;min-width:42px}
+.lt-date{font-size:10.5px;color:var(--muted);min-width:78px}
+.lt-row .lt-ball{width:25px;height:25px;font-size:10.5px}
+@media (max-width:980px){.lt-grid{grid-template-columns:1fr}.lt-hist{grid-column:auto}}
+@media (max-width:520px){.lt-bazi-row{grid-template-columns:repeat(2,1fr)}}
