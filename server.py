@@ -9,6 +9,7 @@
 """
 import os
 import re
+import ssl
 import sys
 import json
 import time
@@ -334,6 +335,76 @@ def maybe_daily(token, cookie=""):
     threading.Thread(target=run_checkin, args=(token, cookie), daemon=True).start()
 
 
+# ---------- 彩票开奖数据抓取（供 /msapi/lottery/refresh 使用） ----------
+_LOTTERY_SRC = {
+    "dlt": "https://datachart.500.com/dlt/history/newinc/history.php?start={s}&end={e}",
+    "ssq": "https://datachart.500.com/ssq/history/newinc/history.php?start={s}&end={e}",
+}
+_SSLCTX = ssl.create_default_context()
+_SSLCTX.check_hostname = False
+_SSLCTX.verify_mode = ssl.CERT_NONE
+
+
+def refresh_lottery_data(kind, year):
+    """抓 500.com 当年开奖数据，返回与 lottery/{kind}.json 同结构的数据对象。"""
+    import re as _re
+    if kind not in _LOTTERY_SRC:
+        raise ValueError("未知彩种：" + str(kind))
+    year = int(year)
+    if not (2000 <= year <= 2100):
+        raise ValueError("年份超出范围")
+    url = _LOTTERY_SRC[kind].format(s="%d001" % (year % 100), e="%d200" % (year % 100))
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"})
+    with urllib.request.urlopen(req, timeout=30, context=_SSLCTX) as resp:
+        html = resp.read().decode("utf-8", "ignore")
+    rows = {}
+    for tr in _re.findall(r"<tr[^>]*>(.*?)</tr>", html, _re.S):
+        tds = [_re.sub(r"<[^>]+>", "", x).strip().replace("&nbsp;", "")
+               for x in _re.findall(r"<td[^>]*>(.*?)</td>", tr, _re.S)]
+        if len(tds) < 9 or not _re.match(r"^\d{5}$", tds[1]):
+            continue
+        issue = tds[1]
+        if not issue.startswith(str(year)[2:]):
+            continue
+        try:
+            if kind == "dlt":
+                front = sorted(int(x) for x in tds[2:7]); back = sorted(int(x) for x in tds[7:9])
+                if not all(1 <= n <= 35 for n in front) or not all(1 <= n <= 12 for n in back):
+                    continue
+            else:
+                front = sorted(int(x) for x in tds[2:8]); back = [int(tds[8])]
+                if not all(1 <= n <= 33 for n in front) or not (1 <= back[0] <= 16):
+                    continue
+        except (ValueError, IndexError):
+            continue
+        date = ""
+        for cell in reversed(tds):
+            m = _re.search(r"(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})", cell)
+            if m:
+                date = "%s-%02d-%02d" % (m.group(1), int(m.group(2)), int(m.group(3)))
+                break
+        rows[issue] = {"issue": issue, "date": date, "front": front, "back": back}
+    ordered = [rows[k] for k in sorted(rows)]
+    if not ordered:
+        raise ValueError("未抓到 %d 年 %s 开奖数据" % (year, kind))
+    # 落盘，供静态版下次发布直接带上新数据
+    try:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lottery", kind + ".json")
+        data = {"updated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "source": "datachart.500.com", "years": {}}
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        data.setdefault("years", {})[str(year)] = ordered
+        data["updated"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+    except Exception as e:
+        print("lottery save failed:", e)
+    return {"updated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "source": "datachart.500.com", "years": {str(year): ordered}}
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=os.path.dirname(os.path.abspath(__file__)), **kwargs)
@@ -455,6 +526,17 @@ class Handler(SimpleHTTPRequestHandler):
             return self._checkin_status() if method == "GET" else self._checkin_run()
         if p == "/checkin/clear":
             return self._checkin_clear()
+        if p == "/lottery/refresh":
+            try:
+                from urllib.parse import parse_qs
+                q = parse_qs(target.split("?", 1)[1] if "?" in target else "")
+                kind = (q.get("kind") or ["dlt"])[0]
+                year = (q.get("year") or [datetime.datetime.now().year])[0]
+                data = refresh_lottery_data(kind, year)
+                rows = data["years"][str(year)]
+                return self._json(200, {"ok": True, "count": len(rows), "data": data})
+            except Exception as e:
+                return self._json(502, {"ok": False, "error": str(e)})
         if p == "/token":
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length) if length else b""
