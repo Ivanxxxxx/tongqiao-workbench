@@ -1,5 +1,7 @@
-/* 统侨科工作台 · 家庭账本 UI v52
+/* 统侨科工作台 · 家庭账本 UI v53
  * 家庭年度预算 + 日常记账二合一。5 个视图：总览 / 明细 / 预算 / 报表 / 设置。
+ * v53：预算改为「成员 × 月份 × 分类」表格（两人各自一份，可合并看全家年度）；
+ *      分类可新增/改名/删除；记账按成员归属；下拉框走全站统一样式。
  * 支出红、收入绿（符合国内记账习惯）；全令牌化适配 10 套主题；SVG 图表无外部依赖。
  */
 (function () {
@@ -7,8 +9,10 @@
   var C = window.TQFamFinCore;
   var root = null, toast = function () {}, d = null;
   var view = 'dash', editingId = null;
-  var filter = { type: '', cat: '', ym: '', q: '' };
+  var filter = { type: '', cat: '', ym: '', q: '', member: '' };
   var reportYear = new Date().getFullYear();
+  var budgetMember = '';           // 当前预算成员 id 或 'all'
+  var copyFromMonth = new Date().getMonth() + 1;
 
   function $(s) { return root.querySelector(s); }
   function $$(s) { return Array.prototype.slice.call(root.querySelectorAll(s)); }
@@ -42,10 +46,11 @@
     root = host; toast = (ctx && ctx.toast) || function () {};
     if (!C) { host.innerHTML = '<div class="ff-empty">核心模块未加载，请刷新页面</div>'; return; }
     d = load();
+    if (!budgetMember || (budgetMember !== 'all' && !d.members.some(function (m) { return m.id === budgetMember; }))) budgetMember = d.members[0].id;
     root.innerHTML =
       '<div class="ff-app">' +
         '<div class="cv-hero"><div><div class="ot-kicker">家庭财务</div><h2>家庭账本 · 年度预算</h2>' +
-        '<p>年度预算、日常记账、分类报表一体。支出红、收入绿，钱花在哪一目了然。</p></div>' +
+        '<p>两个人各自的每月分类预算，合并看全家一年要花多少；日常记账、报表一体。</p></div>' +
         '<button class="ot-btn primary ff-add" id="ffAdd">＋ 记一笔</button></div>' +
 
         '<nav class="ff-tabs" id="ffTabs">' +
@@ -90,7 +95,7 @@
     var y = d.budgets.year || new Date().getFullYear();
     var ys = C.yearSum(d, y);
     var bp = C.budgetProgress(d, y);
-    var hasData = d.txns.length > 0;
+    var mg = C.budgetMerge(d, y);
     host.innerHTML =
       '<div class="ff-bento">' +
         '<div class="ff-kpi ff-kpi-in"><span>本年收入</span><b class="ff-up">' + money(ys.income) + '</b><i>' + y + ' 年累计</i></div>' +
@@ -99,10 +104,15 @@
         '<div class="ff-kpi"><span>净资产</span><b>' + money(C.accountBalances(d).total) + '</b><i>' + d.accounts.length + ' 个账户</i></div>' +
 
         '<section class="ff-card ff-span2" id="ffBudgetCard">' +
-          '<div class="ff-card-h"><h3>年度预算执行</h3><span class="ff-mini">' + y + ' 年</span></div>' +
-          budgetBar('年度总预算', bp.used, bp.annual, bp.annualPct) +
+          '<div class="ff-card-h"><h3>年度预算执行</h3><span class="ff-mini">' + y + ' 年 · 两人合并</span></div>' +
+          budgetBar('年度总预算（两人合并）', bp.used, bp.annual, bp.annualPct) +
           budgetBar('本月预算 · ' + bp.curYm.slice(5) + ' 月', bp.monthUsed, bp.monthly, bp.monthPct) +
-          (bp.annual > 0 ? '<div class="ff-budget-foot">' + (bp.remain >= 0 ? '本年度还可支出 <b class="ff-up">' + money(bp.remain) + '</b>' : '已超预算 <b class="ff-down">' + money(-bp.remain) + '</b>') + '</div>' : '<div class="ff-budget-foot ff-hint">还没设预算？到「预算」页设置年度目标。</div>') +
+          (bp.annual > 0
+            ? '<div class="ff-budget-foot">' +
+                (bp.remain >= 0 ? '本年度还可支出 <b class="ff-up">' + money(bp.remain) + '</b>' : '已超预算 <b class="ff-down">' + money(-bp.remain) + '</b>') +
+                ' · ' + mg.perMember.map(function (p) { return esc(p.name) + ' 全年 ' + money(p.annual); }).join(' / ') +
+              '</div>'
+            : '<div class="ff-budget-foot ff-hint">还没设预算？到「预算」页，按成员、按月、按分类填一张表，这里会显示执行进度。</div>') +
         '</section>' +
 
         '<section class="ff-card" id="ffRingCard">' +
@@ -158,7 +168,8 @@
     var dot = isTr ? 'var(--muted)' : catVar(t.type, t.cat);
     return '<div class="ff-tx">' +
       '<span class="ff-tx-dot" style="background:' + dot + '">' + (isTr ? '⇄' : esc(name.slice(0, 1))) + '</span>' +
-      '<span class="ff-tx-main"><b>' + esc(name) + '</b><i>' + (t.note ? esc(t.note) + ' · ' : '') + esc(t.date) + '</i></span>' +
+      '<span class="ff-tx-main"><b>' + esc(name) + '</b><i>' + (t.note ? esc(t.note) + ' · ' : '') + esc(t.date) +
+        ' · ' + esc(C.memberName(d, t.member)) + '</i></span>' +
       '<span class="ff-tx-amt ' + (isInc ? 'ff-up' : isTr ? '' : 'ff-down') + '">' + signMoney(t.amount, t.type) + '</span>' +
       (withActions ? '<span class="ff-tx-act"><button data-edit="' + t.id + '" title="编辑">改</button><button data-del="' + t.id + '" title="删除">删</button></span>' : '') +
       '</div>';
@@ -176,22 +187,25 @@
         '<div class="ff-filters">' +
           '<input id="ffSearch" class="ff-input" placeholder="搜索备注 / 分类" value="' + esc(filter.q) + '" />' +
           '<select id="ffFType" class="ff-input"><option value="">全部类型</option><option value="expense"' + (filter.type === 'expense' ? ' selected' : '') + '>支出</option><option value="income"' + (filter.type === 'income' ? ' selected' : '') + '>收入</option><option value="transfer"' + (filter.type === 'transfer' ? ' selected' : '') + '>转账</option></select>' +
+          '<select id="ffFMember" class="ff-input"><option value="">全部成员</option>' + d.members.map(function (m) { return '<option value="' + esc(m.id) + '"' + (filter.member === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select>' +
           '<select id="ffFym" class="ff-input"><option value="">全部月份</option>' + yms.map(function (m) { return '<option value="' + m + '"' + (filter.ym === m ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select>' +
-          '<select id="ffFCat" class="ff-input"><option value="">全部分类</option>' + C.allCats(d, 'expense').concat(C.allCats(d, 'income')).map(function (c) { return '<option value="' + c.id + '"' + (filter.cat === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select>' +
+          '<select id="ffFCat" class="ff-input"><option value="">全部分类</option>' + C.allCats(d, 'expense').concat(C.allCats(d, 'income')).map(function (c) { return '<option value="' + esc(c.id) + '"' + (filter.cat === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select>' +
           '<button class="ot-btn ghost" id="ffClearFilter">重置</button>' +
         '</div>' +
         '<div id="ffList" class="ff-list"></div>' +
       '</section>';
     $('#ffSearch').oninput = function () { filter.q = this.value; renderListBody(); };
     $('#ffFType').onchange = function () { filter.type = this.value; renderListBody(); };
+    $('#ffFMember').onchange = function () { filter.member = this.value; renderListBody(); };
     $('#ffFym').onchange = function () { filter.ym = this.value; renderListBody(); };
     $('#ffFCat').onchange = function () { filter.cat = this.value; renderListBody(); };
-    $('#ffClearFilter').onclick = function () { filter = { type: '', cat: '', ym: '', q: '' }; renderList(host); };
+    $('#ffClearFilter').onclick = function () { filter = { type: '', cat: '', ym: '', q: '', member: '' }; renderList(host); };
     renderListBody();
   }
   function filtered() {
     return d.txns.filter(function (t) {
       if (filter.type && t.type !== filter.type) return false;
+      if (filter.member && t.member !== filter.member) return false;
       if (filter.ym && t.date.slice(0, 7) !== filter.ym) return false;
       if (filter.cat && t.cat !== filter.cat) return false;
       if (filter.q) {
@@ -224,54 +238,201 @@
     };
   }
 
-  // ================= 预算 =================
-  function renderBudget(host) {
-    var y = d.budgets.year || new Date().getFullYear(), bp = C.budgetProgress(d, y);
-    var years = [];
-    var cur = new Date().getFullYear();
-    for (var i = cur - 1; i <= cur + 2; i++) years.push(i);
+  // ================= 预算（成员 × 月份 × 分类） =================
+  function budgetYears(y) {
+    var years = [], cur = new Date().getFullYear();
+    for (var i = cur - 1; i <= cur + 3; i++) years.push(i);
     if (years.indexOf(y) < 0) years.push(y);
-    host.innerHTML =
-      '<section class="ff-card">' +
-        '<div class="ff-card-h"><h3>预算目标</h3><select id="ffBudgetYear" class="ff-mini ff-sel">' + years.map(function (yr) { return '<option value="' + yr + '"' + (yr === y ? ' selected' : '') + '>' + yr + ' 年</option>'; }).join('') + '</select></div>' +
-        '<div class="ff-budget-form">' +
-          '<label class="ff-field"><span>年度总预算</span><input id="ffAnnual" type="number" min="0" step="0.01" value="' + (d.budgets.annual || '') + '" placeholder="如 120000" /></label>' +
-          '<label class="ff-field"><span>月度预算</span><input id="ffMonthly" type="number" min="0" step="0.01" value="' + (d.budgets.monthly || '') + '" placeholder="如 10000" /></label>' +
-          '<button class="ot-btn primary" id="ffSaveBudget">保存预算</button>' +
-        '</div>' +
-        '<div class="ff-budget-progress" id="ffBudgetProg">' + budgetBar('年度总预算', bp.used, bp.annual, bp.annualPct) + budgetBar('本月预算', bp.monthUsed, bp.monthly, bp.monthPct) + '</div>' +
-      '</section>' +
-      '<section class="ff-card">' +
-        '<div class="ff-card-h"><h3>分类预算</h3><span class="ff-mini">按年 · 留空即不限制</span></div>' +
-        '<div class="ff-catbudget" id="ffCatBudget">' + C.allCats(d, 'expense').map(function (c) {
-          var b = num0(d.budgets.byCat[c.id]);
-          return '<label class="ff-cb"><i style="background:' + catVar('expense', c.id) + '"></i><span>' + esc(c.name) + '</span><input type="number" min="0" step="0.01" data-bcat="' + c.id + '" value="' + (b || '') + '" placeholder="—" /></label>';
-        }).join('') + '</div>' +
-        '<button class="ot-btn ghost" id="ffSaveCatBudget">保存分类预算</button>' +
-        '<div class="ff-catprog" id="ffCatProg"></div>' +
-      '</section>' +
-      '<section class="ff-card" id="ffBudgetTable">' + budgetTable(bp) + '</section>';
-    $('#ffBudgetYear').onchange = function () { d.budgets.year = +this.value; save(); renderBudget(host); };
-    $('#ffSaveBudget').onclick = function () {
-      d.budgets.annual = C.num($('#ffAnnual').value); d.budgets.monthly = C.num($('#ffMonthly').value);
-      save(); toast('预算已保存'); renderBudget(host);
-    };
-    $('#ffSaveCatBudget').onclick = function () {
-      $$('[data-bcat]').forEach(function (inp) { d.budgets.byCat[inp.getAttribute('data-bcat')] = C.num(inp.value); });
-      save(); toast('分类预算已保存'); renderBudget(host);
-    };
+    Object.keys(d.budgets.byYear || {}).forEach(function (k) { var n = +k; if (years.indexOf(n) < 0) years.push(n); });
+    Object.keys(d.txns || {}).forEach(function (i) { var n = +d.txns[i].date.slice(0, 4); if (n && years.indexOf(n) < 0) years.push(n); });
+    years.sort(function (a, b) { return a - b; });
+    return years;
   }
-  function num0(v) { var n = parseFloat(v); return isFinite(n) ? n : 0; }
+
+  function memberTabsHtml(active) {
+    return '<div class="ff-btabs" id="ffMemberTabs">' +
+      d.members.map(function (m) {
+        return '<button class="ff-btab' + (active === m.id ? ' on' : '') + '" data-bmember="' + esc(m.id) + '">' + esc(m.name) + ' 的预算</button>';
+      }).join('') +
+      '<button class="ff-btab ff-btab-all' + (active === 'all' ? ' on' : '') + '" data-bmember="all">合并汇总</button>' +
+      '</div>';
+  }
+
+  function renderBudget(host) {
+    var y = d.budgets.year || new Date().getFullYear();
+    var years = budgetYears(y);
+    var mid = budgetMember;
+    if (mid !== 'all' && !d.members.some(function (m) { return m.id === mid; })) mid = d.members[0].id;
+    var isAll = mid === 'all';
+    var grid = isAll ? C.budgetMerge(d, y) : C.budgetGrid(d, y, mid);
+    var bp = C.budgetProgress(d, y, isAll ? '' : mid);
+    var label = isAll ? '全家合并' : C.memberName(d, mid);
+
+    var yearSel = '<select id="ffBudgetYear" class="ff-sel">' + years.map(function (yr) {
+      return '<option value="' + yr + '"' + (yr === y ? ' selected' : '') + '>' + yr + ' 年</option>';
+    }).join('') + '</select>';
+
+    var html =
+      '<section class="ff-card" id="ffBudgetMainCard">' +
+        '<div class="ff-card-h"><h3>预算规划 · ' + esc(label) + '</h3>' + memberTabsHtml(mid) + '</div>' +
+        '<div class="ff-budget-tools">' +
+          '<span class="ff-tool-lab">年度</span>' + yearSel;
+    if (!isAll) {
+      html +=
+          '<span class="ff-tool-gap"></span>' +
+          '<span class="ff-tool-lab">把</span>' +
+          '<select id="ffCopyFrom" class="ff-sel">' + Array.apply(null, { length: 12 }).map(function (_, i) {
+            var m = i + 1;
+            return '<option value="' + m + '"' + (m === copyFromMonth ? ' selected' : '') + '>' + m + ' 月</option>';
+          }).join('') + '</select>' +
+          '<button class="ot-btn ghost ff-btn-sm" id="ffCopyAll">填到全年</button>' +
+          '<button class="ot-btn ghost ff-btn-sm" id="ffCopyPrev">沿用上一年</button>' +
+          '<button class="ot-btn ghost ff-btn-sm" id="ffClearMember">清空本年</button>';
+    }
+    html += '</div>';
+
+    if (isAll) {
+      html += mergeCardsHtml(grid) + mergeTableHtml(grid) +
+        '<div class="ff-mx-sum" id="ffMxSum">' +
+          '全家全年预算合计 <b>' + money(grid.annual) + '</b> · 平均每月 <b>' + money(grid.avgMonth) + '</b>' +
+          ' · ' + grid.perMember.map(function (p) { return esc(p.name) + ' <b>' + money(p.annual) + '</b>'; }).join(' + ') +
+        '</div>' +
+        '<div class="ff-hint ff-data-note">两个人各自的预算相加就是全家一年大概要花的钱；切换上方成员可分别修改。</div>';
+    } else {
+      html += matrixHtml(grid, mid) +
+        '<div class="ff-mx-sum" id="ffMxSum">' + mxSumText(grid) + '</div>' +
+        '<div class="ff-hint ff-data-note">每月每类直接填金额（元），改完自动保存；留空为 0。「填到全年」会把所选月份的预算复制到 12 个月。</div>';
+    }
+    html += '</section>' +
+      '<section class="ff-card" id="ffBudgetExec">' + execInner(bp, label) + '</section>';
+
+    host.innerHTML = html;
+    bindBudget(host, y, mid, isAll);
+  }
+
+  function mxSumText(grid) {
+    var n = grid.rows.filter(function (r) { return r.total > 0; }).length;
+    return '全年预算合计 <b>' + money(grid.annual) + '</b> · 月均 <b>' + money(grid.avgMonth) + '</b> · 已设 <b>' + n + '</b> 个分类';
+  }
+
+  function mergeCardsHtml(mg) {
+    var cards = mg.perMember.map(function (p) {
+      return '<div class="ff-bm-card"><span>' + esc(p.name) + ' · 全年预算</span><b>' + money(p.annual) + '</b><i>月均 ' + money(C.num(p.annual) / 12) + '</i></div>';
+    }).join('');
+    return '<div class="ff-bm-cards">' + cards +
+      '<div class="ff-bm-card ff-bm-total"><span>全家全年预算合计</span><b>' + money(mg.annual) + '</b><i>' + mg.perMember.map(function (p) { return esc(p.name); }).join(' + ') + '</i></div>' +
+      '<div class="ff-bm-card"><span>平均每月</span><b>' + money(mg.avgMonth) + '</b><i>两人合计</i></div>' +
+      '</div>';
+  }
+
+  function matrixHtml(grid, mid) {
+    var head = '<tr><th class="ff-mx-cat">分类</th>' +
+      Array.apply(null, { length: 12 }).map(function (_, i) { return '<th>' + (i + 1) + '月</th>'; }).join('') +
+      '<th class="ff-mx-tot">全年</th></tr>';
+    var body = grid.rows.map(function (r, ri) {
+      return '<tr><th class="ff-mx-cat" scope="row"><i class="ff-cat-dot" style="background:' + catVar('expense', r.id, ri) + '"></i>' + esc(r.name) + '</th>' +
+        r.cells.map(function (v, ci) {
+          return '<td><input class="ff-mx-in" type="number" min="0" step="0.01" inputmode="decimal" placeholder="—" ' +
+            'data-bm="' + esc(mid) + ':' + (ci + 1) + ':' + esc(r.id) + '" value="' + (v ? v : '') + '" /></td>';
+        }).join('') +
+        '<td class="ff-mx-tot" data-rowtotal="' + esc(r.id) + '">' + (r.total ? C.fmt(r.total) : '—') + '</td></tr>';
+    }).join('');
+    var foot = '<tr><th class="ff-mx-cat">每月合计</th>' +
+      grid.monthTotals.map(function (v, ci) { return '<td class="ff-mx-mtot" data-mtotal="' + (ci + 1) + '">' + (v ? C.fmt(v) : '—') + '</td>'; }).join('') +
+      '<td class="ff-mx-tot" id="ffMxAnnual">' + (grid.annual ? C.fmt(grid.annual) : '—') + '</td></tr>';
+    return '<div class="ff-mx-wrap"><table class="ff-mx"><thead>' + head + '</thead><tbody>' + body + '</tbody><tfoot>' + foot + '</tfoot></table></div>';
+  }
+
+  function mergeTableHtml(mg) {
+    var ms = d.members;
+    var head = '<tr><th class="ff-mx-cat">分类</th>' + ms.map(function (m) { return '<th>' + esc(m.name) + '</th>'; }).join('') +
+      '<th class="ff-mx-tot">全家合计</th><th class="ff-mx-tot">月均</th></tr>';
+    var body = mg.rows.map(function (r, ri) {
+      return '<tr><th class="ff-mx-cat" scope="row"><i class="ff-cat-dot" style="background:' + catVar('expense', r.id, ri) + '"></i>' + esc(r.name) + '</th>' +
+        ms.map(function (m) { var v = r.byMember[m.id] || 0; return '<td class="ff-mx-num">' + (v ? C.fmt(v) : '—') + '</td>'; }).join('') +
+        '<td class="ff-mx-tot">' + (r.total ? C.fmt(r.total) : '—') + '</td>' +
+        '<td class="ff-mx-num">' + (r.total ? C.fmt(C.num(r.total) / 12) : '—') + '</td></tr>';
+    }).join('');
+    var foot = '<tr><th class="ff-mx-cat">合计</th>' +
+      mg.perMember.map(function (p) { return '<td class="ff-mx-num">' + (p.annual ? C.fmt(p.annual) : '—') + '</td>'; }).join('') +
+      '<td class="ff-mx-tot" id="ffMxAnnual">' + (mg.annual ? C.fmt(mg.annual) : '—') + '</td>' +
+      '<td class="ff-mx-num">' + (mg.avgMonth ? C.fmt(mg.avgMonth) : '—') + '</td></tr>';
+    return '<div class="ff-mx-wrap"><table class="ff-mx ff-mx-merge"><thead>' + head + '</thead><tbody>' + body + '</tbody><tfoot>' + foot + '</tfoot></table></div>';
+  }
+
+  function execInner(bp, label) {
+    return '<div class="ff-card-h"><h3>执行情况 · ' + esc(label) + '</h3><span class="ff-mini">' + bp.year + ' 年 · 已花 ' + money(bp.used) +
+      (bp.annual ? ' / 预算 ' + money(bp.annual) + '（' + bp.annualPct + '%）' : '') + '</span></div>' + budgetTable(bp);
+  }
+
   function budgetTable(bp) {
-    if (!bp.byCat.length) return '<div class="ff-card-h"><h3>分类执行</h3></div><div class="ff-empty">设置分类预算后，这里会显示各科目的使用情况。</div>';
-    return '<div class="ff-card-h"><h3>分类执行</h3><span class="ff-mini">' + bp.year + ' 年</span></div>' +
-      '<div class="ff-btable">' + bp.byCat.map(function (x) {
-        var over = x.budget > 0 && x.spent > x.budget;
-        return '<div class="ff-bt-row"><span class="ff-bt-name">' + esc(x.name) + '</span>' +
-          '<div class="ff-bar-track"><i class="' + (over ? 'over' : '') + '" style="width:' + (x.budget > 0 ? Math.min(100, x.pct) : 100) + '%"></i></div>' +
-          '<span class="ff-bt-num">' + money(x.spent) + ' / ' + (x.budget > 0 ? money(x.budget) : '不限') + '</span>' +
-          '<span class="ff-bt-pct ' + (over ? 'ff-down' : '') + '">' + (x.budget > 0 ? x.pct + '%' : '—') + '</span></div>';
-      }).join('') + '</div>';
+    if (!bp.byCat.length) return '<div id="ffBudgetTable"><div class="ff-empty">还没有预算和支出数据。在上方表格填好后，这里会显示每个分类的执行进度。</div></div>';
+    return '<div class="ff-btable" id="ffBudgetTable">' + bp.byCat.map(function (x) {
+      var over = x.budget > 0 && x.spent > x.budget;
+      return '<div class="ff-bt-row"><span class="ff-bt-name">' + esc(x.name) + '</span>' +
+        '<div class="ff-bar-track"><i class="' + (over ? 'over' : '') + '" style="width:' + (x.budget > 0 ? Math.min(100, x.pct) : 100) + '%"></i></div>' +
+        '<span class="ff-bt-num">' + money(x.spent) + ' / ' + (x.budget > 0 ? money(x.budget) : '未设预算') + '</span>' +
+        '<span class="ff-bt-pct ' + (over ? 'ff-down' : '') + '">' + (x.budget > 0 ? x.pct + '%' : '—') + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  // 改完一个格子后原地刷新合计，不重建表格（保持滚动位置）
+  function refreshBudgetTotals(y, mid) {
+    var g = C.budgetGrid(d, y, mid);
+    g.rows.forEach(function (r) {
+      var el = root.querySelector('[data-rowtotal="' + r.id + '"]');
+      if (el) el.textContent = r.total ? C.fmt(r.total) : '—';
+    });
+    g.monthTotals.forEach(function (v, i) {
+      var el = root.querySelector('[data-mtotal="' + (i + 1) + '"]');
+      if (el) el.textContent = v ? C.fmt(v) : '—';
+    });
+    var an = $('#ffMxAnnual'); if (an) an.textContent = g.annual ? C.fmt(g.annual) : '—';
+    var sum = $('#ffMxSum'); if (sum) sum.innerHTML = mxSumText(g);
+    var ex = $('#ffBudgetExec');
+    if (ex) ex.innerHTML = execInner(C.budgetProgress(d, y, mid), C.memberName(d, mid));
+  }
+
+  function bindBudget(host, y, mid, isAll) {
+    $('#ffMemberTabs').onclick = function (e) {
+      var b = e.target.closest('[data-bmember]');
+      if (!b) return;
+      budgetMember = b.getAttribute('data-bmember');
+      renderBudget(host);
+    };
+    $('#ffBudgetYear').onchange = function () {
+      d.budgets.year = +this.value; save(); renderBudget(host);
+    };
+    if (isAll) return;
+
+    var card = $('#ffBudgetMainCard');
+    card.addEventListener('change', function (e) {
+      var inp = e.target.closest('[data-bm]');
+      if (!inp) return;
+      var p = inp.getAttribute('data-bm').split(':');
+      var v = C.num(inp.value);
+      if (v < 0) v = 0;
+      C.setBudget(d, y, p[0], +p[1], p[2], v);
+      save();
+      inp.value = v ? v : '';
+      refreshBudgetTotals(y, mid);
+    });
+    $('#ffCopyFrom').onchange = function () { copyFromMonth = +this.value; };
+    $('#ffCopyAll').onclick = function () {
+      var m = +$('#ffCopyFrom').value;
+      if (!confirm('把 ' + m + ' 月的预算复制到全年 12 个月？' + C.memberName(d, mid) + '今年其它月份的预算会被覆盖。')) return;
+      C.copyMonthToYear(d, y, mid, m); save(); renderBudget(host); toast('已把 ' + m + ' 月预算填到全年');
+    };
+    $('#ffCopyPrev').onclick = function () {
+      var prevHas = ((d.budgets.byYear || {})[String(y - 1)] || {})[mid];
+      if (!prevHas) { toast((y - 1) + ' 年没有可沿用的预算'); return; }
+      if (!confirm('把 ' + (y - 1) + ' 年的预算复制到 ' + y + ' 年？会覆盖当前年的设置。')) return;
+      var n = C.copyPrevYear(d, y - 1, y, mid); save(); renderBudget(host); toast(n ? '已沿用 ' + (y - 1) + ' 年预算' : '上一年没有可沿用的预算');
+    };
+    $('#ffClearMember').onclick = function () {
+      if (!confirm('清空 ' + C.memberName(d, mid) + ' ' + y + ' 年的全部预算？')) return;
+      C.clearMemberYear(d, y, mid); save(); renderBudget(host); toast('已清空该成员本年预算');
+    };
   }
 
   // ================= 报表 =================
@@ -286,7 +447,7 @@
     var bal = C.accountBalances(d);
     host.innerHTML =
       '<section class="ff-card">' +
-        '<div class="ff-card-h"><h3>收支趋势</h3><select id="ffRepYear" class="ff-mini ff-sel">' + yrs.map(function (yr) { return '<option value="' + yr + '"' + (yr === reportYear ? ' selected' : '') + '>' + yr + ' 年</option>'; }).join('') + '</select></div>' +
+        '<div class="ff-card-h"><h3>收支趋势</h3><select id="ffRepYear" class="ff-sel">' + yrs.map(function (yr) { return '<option value="' + yr + '"' + (yr === reportYear ? ' selected' : '') + '>' + yr + ' 年</option>'; }).join('') + '</select></div>' +
         lineChart(trend) +
         '<div class="ff-chart-legend"><span><i class="ff-up-dot"></i>收入</span><span><i class="ff-down-dot"></i>支出</span></div>' +
       '</section>' +
@@ -329,6 +490,25 @@
   // ================= 设置 =================
   function renderSetting(host) {
     host.innerHTML =
+      '<section class="ff-card" id="ffMemberCard"><div class="ff-card-h"><h3>家庭成员</h3><span class="ff-mini">预算与记账按成员分开，合并看全家</span></div>' +
+        '<div class="ff-mem-row">' + d.members.map(function (m) {
+          return '<label class="ff-field ff-mem-item"><span>成员名称</span><input class="ff-input" data-memname="' + esc(m.id) + '" value="' + esc(m.name) + '" maxlength="10" /></label>';
+        }).join('') + '<button class="ot-btn primary" id="ffSaveMembers">保存成员</button></div>' +
+      '</section>' +
+      '<section class="ff-card" id="ffCatCard"><div class="ff-card-h"><h3>分类管理</h3><span class="ff-mini">可改名 / 删除 / 新增；改名不影响历史流水</span></div>' +
+        '<div class="ff-cat-manage">' + ['expense', 'income'].map(function (tp) {
+          var list = C.allCats(d, tp);
+          return '<div class="ff-cm-col"><b>' + (tp === 'expense' ? '支出分类' : '收入分类') + '<i class="ff-cm-count">' + list.length + '</i></b>' +
+            '<div class="ff-cm-list">' + list.map(function (c, i) {
+              return '<div class="ff-cm-row"><i class="ff-cm-dot" style="background:' + catVar(tp, c.id, i) + '"></i>' +
+                '<input class="ff-cm-in" data-catname="' + esc(tp + ':' + c.id) + '" value="' + esc(c.name) + '" maxlength="12" />' +
+                '<button class="ff-cm-del" data-delcat="' + esc(tp + ':' + c.id) + '" title="删除这个分类">删</button></div>';
+            }).join('') + '</div>' +
+            '<div class="ff-cm-add"><input class="ff-input" data-newcat="' + tp + '" placeholder="新增分类名称" maxlength="12" /><button class="ot-btn ghost" data-addcat="' + tp + '">添加</button></div>' +
+          '</div>';
+        }).join('') + '</div>' +
+        '<div class="ff-cat-save-row"><button class="ot-btn primary" id="ffSaveCats">保存分类改名</button><span class="ff-hint ff-mini">有流水用到的分类会被拦下不能删。</span></div>' +
+      '</section>' +
       '<section class="ff-card"><div class="ff-card-h"><h3>账户管理</h3><span class="ff-mini">期初余额 + 收支自动累计</span></div>' +
         '<div class="ff-acc-list" id="ffAccList">' + d.accounts.map(function (a) {
           return '<div class="ff-acc"><i>' + esc(a.type.slice(0, 1)) + '</i><span><b>' + esc(a.name) + '</b><small>' + esc(a.type) + '</small></span>' +
@@ -340,23 +520,17 @@
           '<input id="ffNewAccInit" class="ff-input" type="number" step="0.01" placeholder="期初余额" />' +
           '<button class="ot-btn primary" id="ffAddAcc">添加账户</button></div>' +
       '</section>' +
-      '<section class="ff-card"><div class="ff-card-h"><h3>自定义分类</h3><span class="ff-mini">内置分类外的补充</span></div>' +
-        '<div class="ff-cat-manage">' + ['expense', 'income'].map(function (tp) {
-          return '<div class="ff-cm-col"><b>' + (tp === 'expense' ? '支出分类' : '收入分类') + '</b>' +
-            '<div class="ff-cm-tags">' + (d.customCats[tp].length ? d.customCats[tp].map(function (c) { return '<span>' + esc(c.name) + '<button data-delcat="' + tp + ':' + c.id + '">×</button></span>'; }).join('') : '<i class="ff-hint">暂无自定义分类</i>') + '</div>' +
-            '<div class="ff-cm-add"><input class="ff-input" data-newcat="' + tp + '" placeholder="分类名" /><button class="ot-btn ghost" data-addcat="' + tp + '">添加</button></div></div>';
-        }).join('') + '</div>' +
-      '</section>' +
       '<section class="ff-card"><div class="ff-card-h"><h3>周期记账</h3><span class="ff-mini">房租 / 订阅 / 固定工资，自动记账</span></div>' +
         '<div class="ff-rec-list" id="ffRecList">' + (d.recurring.length ? d.recurring.map(function (r) {
-          return '<div class="ff-rec"><span>' + (r.type === 'income' ? '收' : '支') + ' · ' + esc(C.catName(d, r.type, r.cat)) + ' · ' + esc(C.accountName(d, r.account)) + '</span>' +
+          return '<div class="ff-rec"><span>' + esc(C.memberName(d, r.member)) + ' · ' + (r.type === 'income' ? '收' : '支') + ' · ' + esc(C.catName(d, r.type, r.cat)) + ' · ' + esc(C.accountName(d, r.account)) + '</span>' +
             '<b>' + money(r.amount) + ' / 每月 ' + r.day + ' 日</b><button data-delrec="' + r.id + '">删除</button></div>';
         }).join('') : '<div class="ff-empty ff-empty-s">暂无周期记账</div>') + '</div>' +
         '<div class="ff-rec-add">' +
           '<select id="ffRecType" class="ff-input"><option value="expense">支出</option><option value="income">收入</option></select>' +
-          '<select id="ffRecCat" class="ff-input">' + C.allCats(d, 'expense').map(function (c) { return '<option value="' + c.id + '">' + esc(c.name) + '</option>'; }).join('') + '</select>' +
+          '<select id="ffRecMember" class="ff-input">' + d.members.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>'; }).join('') + '</select>' +
+          '<select id="ffRecCat" class="ff-input">' + C.allCats(d, 'expense').map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; }).join('') + '</select>' +
           '<input id="ffRecAmt" class="ff-input" type="number" step="0.01" placeholder="金额" />' +
-          '<select id="ffRecAcc" class="ff-input">' + d.accounts.map(function (a) { return '<option value="' + a.id + '">' + esc(a.name) + '</option>'; }).join('') + '</select>' +
+          '<select id="ffRecAcc" class="ff-input">' + d.accounts.map(function (a) { return '<option value="' + esc(a.id) + '">' + esc(a.name) + '</option>'; }).join('') + '</select>' +
           '<input id="ffRecDay" class="ff-input" type="number" min="1" max="28" value="1" placeholder="日" />' +
           '<button class="ot-btn primary" id="ffAddRec">添加</button>' +
         '</div>' +
@@ -371,6 +545,69 @@
     bindSetting(host);
   }
   function bindSetting(host) {
+    // 成员改名
+    $('#ffSaveMembers').onclick = function () {
+      var bad = false, changed = 0;
+      $$('[data-memname]').forEach(function (inp) {
+        var id = inp.getAttribute('data-memname');
+        var nv = inp.value.trim();
+        var cur = d.members.filter(function (m) { return m.id === id; })[0];
+        if (!cur) return;
+        if (!nv) { bad = true; return; }
+        if (nv !== cur.name) { if (C.renameMember(d, id, nv)) changed++; else bad = true; }
+      });
+      if (bad) { toast('成员名称不能为空或重名'); }
+      if (changed) { save(); toast('成员已更新'); }
+      renderSetting(host);
+    };
+    $('#ffMemberCard').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target.closest('[data-memname]')) { e.preventDefault(); $('#ffSaveMembers').click(); }
+    });
+
+    // 分类：添加 / 删除 / 改名
+    $('#ffCatCard').onclick = function (e) {
+      var add = e.target.closest('[data-addcat]'), del = e.target.closest('[data-delcat]');
+      if (add) {
+        var tp = add.getAttribute('data-addcat'), inp = root.querySelector('[data-newcat="' + tp + '"]');
+        if (inp && C.addCat(d, tp, inp.value)) { save(); renderSetting(host); toast('分类已添加'); }
+        else toast('分类名为空、重复，或数量已达上限');
+      } else if (del) {
+        var parts = del.getAttribute('data-delcat').split(':');
+        var id = parts.slice(1).join(':');
+        var nm = C.catName(d, parts[0], id);
+        if (!confirm('删除分类「' + nm + '」？该分类下的预算设置会一并清除。')) return;
+        if (C.delCat(d, parts[0], id)) { save(); renderSetting(host); toast('分类已删除'); }
+        else toast('至少保留一个分类，且有流水的分类不能删除');
+      }
+    };
+    $('#ffCatCard').addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      var ni = e.target.closest('[data-newcat]');
+      if (ni) {
+        e.preventDefault();
+        var btn = root.querySelector('[data-addcat="' + ni.getAttribute('data-newcat') + '"]');
+        if (btn) btn.click();
+      } else if (e.target.closest('[data-catname]')) {
+        e.preventDefault(); $('#ffSaveCats').click();
+      }
+    });
+    $('#ffSaveCats').onclick = function () {
+      var changed = 0, dup = false, empty = false;
+      $$('[data-catname]').forEach(function (inp) {
+        var p = inp.getAttribute('data-catname').split(':');
+        var tp = p[0], id = p.slice(1).join(':');
+        var cur = C.allCats(d, tp).filter(function (c) { return c.id === id; })[0];
+        if (!cur) return;
+        var nv = inp.value.trim();
+        if (!nv) { empty = true; return; }
+        if (nv !== cur.name) { if (C.updateCat(d, tp, id, nv)) changed++; else dup = true; }
+      });
+      if (changed) save();
+      renderSetting(host);
+      toast(dup ? '有重名分类未修改' : empty ? '分类名不能为空' : changed ? '已更新 ' + changed + ' 个分类' : '没有修改');
+    };
+
+    // 账户
     $('#ffAccList').onclick = function (e) {
       var b = e.target.closest('[data-delacc]');
       if (b) { if (C.delAccount(d, b.getAttribute('data-delacc'))) { save(); renderSetting(host); toast('账户已删除'); } else toast('该账户已有流水或为最后一个账户，不能删除'); }
@@ -385,21 +622,15 @@
       C.addAccount(d, { name: n, type: $('#ffNewAccType').value, init: $('#ffNewAccInit').value });
       save(); renderSetting(host); toast('账户已添加');
     };
-    $('.ff-cat-manage').onclick = function (e) {
-      var add = e.target.closest('[data-addcat]'), del = e.target.closest('[data-delcat]');
-      if (add) {
-        var tp = add.getAttribute('data-addcat'), inp = root.querySelector('[data-newcat="' + tp + '"]');
-        if (C.addCustomCat(d, tp, inp.value)) { save(); renderSetting(host); toast('分类已添加'); }
-      } else if (del) {
-        var parts = del.getAttribute('data-delcat').split(':');
-        if (C.delCustomCat(d, parts[0], parts[1])) { save(); renderSetting(host); toast('分类已删除'); }
-        else toast('该分类已有流水，不能删除');
-      }
-    };
+
+    // 周期记账
     $('#ffRecType').onchange = syncRecCats;
     $('#ffAddRec').onclick = function () {
-      d.recurring.push({ id: C.uid(), type: $('#ffRecType').value, cat: $('#ffRecCat').value,
-        amount: C.num($('#ffRecAmt').value), account: $('#ffRecAcc').value, day: Math.max(1, Math.min(28, +$('#ffRecDay').value || 1)), note: '周期' });
+      var amt = C.num($('#ffRecAmt').value);
+      if (amt <= 0) { toast('请填写周期金额'); return; }
+      d.recurring.push({ id: C.uid(), type: $('#ffRecType').value, member: $('#ffRecMember').value,
+        cat: $('#ffRecCat').value, amount: amt, account: $('#ffRecAcc').value,
+        day: Math.max(1, Math.min(28, +$('#ffRecDay').value || 1)), note: '周期' });
       save(); renderSetting(host); toast('周期记账已添加');
     };
     $('#ffRecList').onclick = function (e) {
@@ -420,7 +651,7 @@
     };
     function syncRecCats() {
       var tp = $('#ffRecType').value;
-      $('#ffRecCat').innerHTML = C.allCats(d, tp).map(function (c) { return '<option value="' + c.id + '">' + esc(c.name) + '</option>'; }).join('');
+      $('#ffRecCat').innerHTML = C.allCats(d, tp).map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; }).join('');
     }
   }
 
@@ -448,9 +679,14 @@
   }
 
   // ================= 记一笔弹窗 =================
+  function firstCat(type) {
+    var list = C.allCats(d, type);
+    return list.length ? list[0].id : '';
+  }
   function openAdd(txn) {
     editingId = txn ? txn.id : null;
-    var t = txn || { type: 'expense', amount: '', cat: 'food', account: d.accounts[0].id, toAccount: '', date: C.today(), note: '' };
+    var t = txn || { type: 'expense', amount: '', cat: firstCat('expense'), account: d.accounts[0].id, toAccount: '', date: C.today(), note: '', member: d.members[0].id };
+    if (!t.member) t.member = d.members[0].id;
     var mask = $('#ffMask');
     mask.innerHTML =
       '<div class="ff-modal" id="ffModal">' +
@@ -464,7 +700,8 @@
         '<div id="ffTransferWrap" class="ff-transfer-wrap"' + (t.type === 'transfer' ? '' : ' hidden') + '>' +
           '<label class="ff-field"><span>转入账户</span><select id="ffToAccount" class="ff-input">' + d.accounts.map(function (a) { return '<option value="' + a.id + '"' + (a.id === t.toAccount ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join('') + '</select></label>' +
         '</div>' +
-        '<div class="ff-form-row">' +
+        '<div class="ff-form-row ff-form-row-3">' +
+          '<label class="ff-field"><span>成员</span><select id="ffMember" class="ff-input">' + d.members.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === t.member ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select></label>' +
           '<label class="ff-field"><span>账户</span><select id="ffAccount" class="ff-input">' + d.accounts.map(function (a) { return '<option value="' + a.id + '"' + (a.id === t.account ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join('') + '</select></label>' +
           '<label class="ff-field"><span>日期</span><input id="ffDate" class="ff-input ff-date" value="' + esc(t.date) + '" placeholder="单击选日期，双击手输" /></label>' +
         '</div>' +
@@ -481,7 +718,7 @@
       if (!b) return;
       $$('.ff-ts').forEach(function (x) { x.classList.toggle('on', x === b); });
       var tp = b.getAttribute('data-ftype');
-      $('#ffCatWrap').innerHTML = catPicker(tp, tp === 'income' ? 'salary' : 'food');
+      $('#ffCatWrap').innerHTML = catPicker(tp, tp === 'income' ? firstCat('income') : firstCat('expense'));
       $('#ffCatWrap').hidden = tp === 'transfer';
       $('#ffTransferWrap').hidden = tp !== 'transfer';
     };
@@ -492,8 +729,9 @@
   function catPicker(type, current) {
     if (type === 'transfer') return '';
     var list = C.allCats(d, type);
+    if (!list.some(function (c) { return c.id === current; })) current = list.length ? list[0].id : '';
     return '<div class="ff-cat-grid">' + list.map(function (c, i) {
-      return '<button class="ff-cat' + (c.id === current ? ' on' : '') + '" data-cat="' + c.id + '"><i style="background:' + catVar(type, c.id, i) + '"></i>' + esc(c.name) + '</button>';
+      return '<button class="ff-cat' + (c.id === current ? ' on' : '') + '" data-cat="' + esc(c.id) + '"><i style="background:' + catVar(type, c.id, i) + '"></i>' + esc(c.name) + '</button>';
     }).join('') + '</div>';
   }
   function doSave() {
@@ -504,13 +742,15 @@
     var catBtn = $('#ffCatWrap').querySelector('.ff-cat.on');
     var payload = {
       type: type, amount: amount,
-      cat: type === 'transfer' ? 'transfer' : (catBtn ? catBtn.getAttribute('data-cat') : (type === 'income' ? 'other_i' : 'other_e')),
+      cat: type === 'transfer' ? 'transfer' : (catBtn ? catBtn.getAttribute('data-cat') : firstCat(type === 'income' ? 'income' : 'expense')),
+      member: $('#ffMember').value,
       account: $('#ffAccount').value, toAccount: type === 'transfer' ? $('#ffToAccount').value : '',
       date: date, note: $('#ffNote').value.trim()
     };
+    var isEdit = !!editingId;
     if (editingId) C.updateTxn(d, editingId, payload);
     else C.addTxn(d, payload);
-    save(); closeModal(); showView(view); toast(editingId ? '已保存修改' : '已记账');
+    save(); closeModal(); showView(view); toast(isEdit ? '已保存修改' : '已记账');
   }
   function closeModal() { var m = $('#ffMask'); if (m) { m.hidden = true; m.innerHTML = ''; } }
 
@@ -518,12 +758,13 @@
     render: render,
     _debug: {
       data: function () { return d; },
-      setData: function (x) { d = C.norm(x); save(); },
+      setData: function (x) { d = C.norm(x); budgetMember = d.members[0].id; save(); },
       core: C,
       view: function () { return view; },
       showView: showView,
       openAdd: openAdd,
-      filtered: filtered
+      filtered: filtered,
+      budgetMember: function () { return budgetMember; }
     }
   };
 })();
