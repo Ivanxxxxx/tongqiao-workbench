@@ -1,8 +1,10 @@
-/* 统侨科工作台 · 家庭账本核心逻辑 v53
- * 纯数据层：成员 / 分类 / 账户 / 流水 / 按月×分类预算 / 周期记账 / 统计 / CSV。
+/* 统侨科工作台 · 家庭账本核心逻辑 v55
+ * 纯数据层：成员 / 分类 / 账户 / 流水 / 年度预算计划项 / 周期记账 / 统计 / CSV。
  * 不依赖 DOM，可被 Node 直接 require 做单测；浏览器挂到 window.TQFamFinCore。
  * 日期统一 YYYY-MM-DD；金额以元为单位的数字，展示层再格式化。
- * v53 预算结构：budgets.byYear[year][memberId][month(1-12)][catId] = 金额
+ * v55 预算结构：budgets.plans[year] = 预算项数组，每项 = { id, member, cat, name, mode, ... }
+ *   mode: once 单次某月 | monthly 起止月每月 | multi 多个月份各一次 | custom 分月不同金额
+ *   兼容旧版 byYear / byCat：norm 时自动迁移为 custom 预算项，不丢历史数据。
  */
 (function (root, factory) {
   var api = factory();
@@ -78,38 +80,111 @@
         { id: 'a_wechat', name: '微信', type: '微信', init: 0 }
       ],
       txns: [],
-      // 按月×分类预算：byYear[year][memberId][month 1..12][catId] = 金额
-      budgets: { year: nowYear(), byYear: {} },
+      // 年度预算项：plans[year] = [预算项...]（成员 × 事项 × 发生月份）
+      budgets: { year: nowYear(), plans: {} },
       recurring: []
     };
   }
 
-  // 清洗预算 byYear：只保留合法月份 / 现有支出分类 / 正数金额
-  function normByYear(raw, catIds, members) {
+  // ---------- 预算项归一化（v55 年度计划项）----------
+  var MODES = ['once', 'monthly', 'multi', 'custom'];
+  function clampMonth(v) { var m = parseInt(v, 10); return (m >= 1 && m <= 12) ? m : 1; }
+
+  // 单个预算项清洗：成员/分类/名称/发生方式/月份/金额 全部容错
+  function normPlanItem(d, raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var memberIds = d.members.map(function (m) { return m.id; });
+    var member = memberIds.indexOf(String(raw.member)) >= 0 ? String(raw.member) : memberIds[0];
+    var cats = allCats(d, 'expense');
+    var cat = cats.some(function (c) { return c.id === raw.cat; }) ? String(raw.cat) : (cats[0] ? cats[0].id : 'other_e');
+    var mode = MODES.indexOf(raw.mode) >= 0 ? raw.mode : 'once';
+    var item = {
+      id: raw.id ? String(raw.id) : uid(),
+      member: member, cat: cat,
+      name: String(raw.name == null ? '' : raw.name).trim().slice(0, 24) || catName(d, 'expense', cat),
+      mode: mode,
+      amount: r2(Math.max(0, num(raw.amount))),
+      month: clampMonth(raw.month),
+      from: clampMonth(raw.from), to: clampMonth(raw.to),
+      months: [], amounts: {},
+      note: String(raw.note == null ? '' : raw.note).trim().slice(0, 60)
+    };
+    if (item.from > item.to) { var t = item.from; item.from = item.to; item.to = t; }
+    if (Array.isArray(raw.months)) {
+      var seen = {};
+      raw.months.forEach(function (x) {
+        var m = parseInt(x, 10);
+        if (m >= 1 && m <= 12 && !seen[m]) { seen[m] = 1; item.months.push(m); }
+      });
+      item.months.sort(function (a, b) { return a - b; });
+    }
+    if (raw.amounts && typeof raw.amounts === 'object') {
+      for (var mo = 1; mo <= 12; mo++) {
+        var v = r2(num(raw.amounts[String(mo)] != null ? raw.amounts[String(mo)] : raw.amounts[mo]));
+        if (v > 0) item.amounts[String(mo)] = v;
+      }
+    }
+    return item;
+  }
+
+  function normPlans(d, rawPlans) {
+    var out = {};
+    if (!rawPlans || typeof rawPlans !== 'object') return out;
+    Object.keys(rawPlans).forEach(function (yk) {
+      if (!/^\d{4}$/.test(yk) || !Array.isArray(rawPlans[yk])) return;
+      var list = [];
+      rawPlans[yk].forEach(function (raw) {
+        var it = normPlanItem(d, raw);
+        if (it) list.push(it);
+      });
+      if (list.length) out[yk] = list;
+    });
+    return out;
+  }
+
+  // 旧版「年×成员×月×分类」矩阵 → 预算项：按成员+分类合并成一个「分月自定」项
+  function migrateByYearPlans(d, raw) {
     var out = {};
     if (!raw || typeof raw !== 'object') return out;
-    Object.keys(raw).forEach(function (yk) {
-      if (!/^\d{4}$/.test(yk)) return;
-      var yr = raw[yk]; if (!yr || typeof yr !== 'object') return;
-      var outYr = {};
-      members.forEach(function (m) {
+    d.members.forEach(function (m) {
+      Object.keys(raw).forEach(function (yk) {
+        if (!/^\d{4}$/.test(yk)) return;
+        var yr = raw[yk]; if (!yr || typeof yr !== 'object') return;
         var mm = yr[m.id]; if (!mm || typeof mm !== 'object') return;
-        var outMm = {};
+        var catMaps = {};
         for (var mo = 1; mo <= 12; mo++) {
           var cell = mm[String(mo)];
           if (!cell || typeof cell !== 'object') continue;
-          var outCell = {};
           Object.keys(cell).forEach(function (cid) {
-            if (catIds.indexOf(cid) < 0) return;
+            if (!allCats(d, 'expense').some(function (c) { return c.id === cid; })) return;
             var v = num(cell[cid]);
-            if (v > 0) outCell[cid] = v;
+            if (v <= 0) return;
+            if (!catMaps[cid]) catMaps[cid] = {};
+            catMaps[cid][String(mo)] = r2((catMaps[cid][String(mo)] || 0) + v);
           });
-          if (Object.keys(outCell).length) outMm[String(mo)] = outCell;
         }
-        if (Object.keys(outMm).length) outYr[m.id] = outMm;
+        Object.keys(catMaps).forEach(function (cid) {
+          var it = normPlanItem(d, { member: m.id, cat: cid, name: catName(d, 'expense', cid), mode: 'custom', amounts: catMaps[cid], note: '由旧版月度预算迁移' });
+          if (it) { if (!out[yk]) out[yk] = []; out[yk].push(it); }
+        });
       });
-      if (Object.keys(outYr).length) out[yk] = outYr;
     });
+    return out;
+  }
+
+  // 更旧的「年度分类预算」→ 12 个月均摊成预算项
+  function migrateByCatPlans(d, byCat, year) {
+    var out = {}, list = [], mid = d.members[0].id;
+    Object.keys(byCat || {}).forEach(function (cid) {
+      if (!allCats(d, 'expense').some(function (c) { return c.id === cid; })) return;
+      var v = r2(num(byCat[cid]) / 12);
+      if (v <= 0) return;
+      var amounts = {};
+      for (var m = 1; m <= 12; m++) amounts[String(m)] = v;
+      var it = normPlanItem(d, { member: mid, cat: cid, name: catName(d, 'expense', cid), mode: 'custom', amounts: amounts, note: '由旧版年度预算迁移' });
+      if (it) list.push(it);
+    });
+    if (list.length) out[String(year)] = list;
     return out;
   }
 
@@ -163,27 +238,15 @@
       return { id: a.id || uid(), name: String(a.name || '账户'), type: a.type || '其他', init: num(a.init) };
     }) : b.accounts;
 
-    // 预算
+    // 预算：v55 plans 优先；老数据 byYear / byCat 自动迁移为预算项
     var memberIds = b.members.map(function (m) { return m.id; });
-    var catIds = b.cats.expense.map(function (c) { return c.id; });
     b.budgets.year = (d.budgets && +d.budgets.year) || nowYear();
-    if (d.budgets && d.budgets.byYear && typeof d.budgets.byYear === 'object') {
-      b.budgets.byYear = normByYear(d.budgets.byYear, catIds, b.members);
+    if (d.budgets && d.budgets.plans && typeof d.budgets.plans === 'object') {
+      b.budgets.plans = normPlans(b, d.budgets.plans);
+    } else if (d.budgets && d.budgets.byYear && typeof d.budgets.byYear === 'object') {
+      b.budgets.plans = migrateByYearPlans(b, d.budgets.byYear);
     } else if (d.budgets && typeof d.budgets === 'object' && d.budgets.byCat && typeof d.budgets.byCat === 'object') {
-      // 旧版（年度分类预算）：按 12 个月平分迁到第一位成员
-      var lg = d.budgets.byCat, cell = {};
-      Object.keys(lg).forEach(function (cid) {
-        if (catIds.indexOf(cid) < 0) return;
-        var v = r2(num(lg[cid]) / 12);
-        if (v > 0) cell[cid] = v;
-      });
-      if (Object.keys(cell).length) {
-        var yr = {};
-        var mm = {};
-        for (var m = 1; m <= 12; m++) mm[String(m)] = clone(cell);
-        yr[memberIds[0]] = mm;
-        b.budgets.byYear[String(b.budgets.year)] = yr;
-      }
+      b.budgets.plans = migrateByCatPlans(b, d.budgets.byCat, b.budgets.year);
     }
 
     // 流水
@@ -269,8 +332,14 @@
     if (d.txns.some(function (t) { return t.cat === id; })) return false;
     if (d.recurring && d.recurring.some(function (r) { return r.cat === id; })) return false;
     d.cats[type] = list.filter(function (c) { return c.id !== id; });
-    // 清掉预算里引用该分类的格子
-    Object.keys(d.budgets.byYear || {}).forEach(function (yk) {
+    // 清掉预算计划项里引用该分类的事项（budgets.plans 为现行结构；byYear 为老数据兜底）
+    if (d.budgets && d.budgets.plans) {
+      Object.keys(d.budgets.plans).forEach(function (yk) {
+        var kept = (d.budgets.plans[yk] || []).filter(function (it) { return it.cat !== id; });
+        if (kept.length) d.budgets.plans[yk] = kept; else delete d.budgets.plans[yk];
+      });
+    }
+    Object.keys((d.budgets && d.budgets.byYear) || {}).forEach(function (yk) {
       var yr = d.budgets.byYear[yk] || {};
       Object.keys(yr).forEach(function (mid) {
         var mm = yr[mid] || {};
@@ -289,52 +358,173 @@
   function addCustomCat(d, type, name) { return addCat(d, type, name); }
   function delCustomCat(d, type, id) { return delCat(d, type, id); }
 
-  // ---------- 预算（年 × 成员 × 月 × 分类）----------
-  function ensureMemberBudget(d, year, memberId) {
+  // ---------- 预算（年度计划项：事项 × 成员 × 发生月份）----------
+  function ensurePlans(d, year) {
+    if (!d.budgets.plans) d.budgets.plans = {};
     var yk = String(year);
-    if (!d.budgets.byYear) d.budgets.byYear = {};
-    if (!d.budgets.byYear[yk]) d.budgets.byYear[yk] = {};
-    if (!d.budgets.byYear[yk][memberId]) d.budgets.byYear[yk][memberId] = {};
-    return d.budgets.byYear[yk][memberId];
+    if (!Array.isArray(d.budgets.plans[yk])) d.budgets.plans[yk] = [];
+    return d.budgets.plans[yk];
   }
+
+  // 单个预算项展开成 12 个月金额：[m1..m12]、全年合计 total、发生次数 count
+  function itemPlan(item) {
+    var months = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], total = 0, count = 0;
+    function add(m, v) {
+      m = parseInt(m, 10); v = r2(Math.max(0, num(v)));
+      if (m >= 1 && m <= 12 && v > 0) months[m - 1] = r2(months[m - 1] + v);
+    }
+    if (item.mode === 'once') add(item.month, item.amount);
+    else if (item.mode === 'monthly') {
+      for (var m = clampMonth(item.from); m <= clampMonth(item.to); m++) add(m, item.amount);
+    } else if (item.mode === 'multi') {
+      (item.months || []).forEach(function (m) { add(m, item.amount); });
+    } else if (item.mode === 'custom') {
+      Object.keys(item.amounts || {}).forEach(function (k) { add(+k, item.amounts[k]); });
+    }
+    months.forEach(function (v) { if (v > 0) { total = r2(total + v); count++; } });
+    return { months: months, total: total, count: count };
+  }
+
+  function planItems(d, year, memberId) {
+    var list = (d.budgets.plans && d.budgets.plans[String(year)]) || [];
+    return memberId ? list.filter(function (it) { return it.member === memberId; }) : list.slice();
+  }
+
+  // 年度预算总览：全员/各成员全年、12 个月合计与各成员分摊、最高月
+  function budgetPlan(d, year) {
+    var items = planItems(d, year);
+    var byMember = d.members.map(function (m) {
+      return { id: m.id, name: m.name, annual: 0, months: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], itemCount: 0, count: 0 };
+    });
+    var mapM = {}; byMember.forEach(function (p) { mapM[p.id] = p; });
+    var months = [];
+    for (var i = 0; i < 12; i++) months.push({ m: i + 1, total: 0, byMember: {}, count: 0 });
+    var monthTotals = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    items.forEach(function (it) {
+      var p = mapM[it.member] || mapM[d.members[0].id];
+      var pl = itemPlan(it);
+      if (p) {
+        p.itemCount++;
+        p.count += pl.count;
+        p.annual = r2(p.annual + pl.total);
+        for (var k = 0; k < 12; k++) if (pl.months[k] > 0) p.months[k] = r2(p.months[k] + pl.months[k]);
+      }
+      for (var k2 = 0; k2 < 12; k2++) {
+        var v = pl.months[k2];
+        if (v > 0) {
+          monthTotals[k2] = r2(monthTotals[k2] + v);
+          months[k2].total = r2(months[k2].total + v);
+          months[k2].count++;
+          if (p) months[k2].byMember[p.id] = r2((months[k2].byMember[p.id] || 0) + v);
+        }
+      }
+    });
+    var annual = 0;
+    monthTotals.forEach(function (v) { annual = r2(annual + v); });
+    var peak = { m: 0, total: 0 };
+    monthTotals.forEach(function (v, i) { if (v > peak.total) peak = { m: i + 1, total: v }; });
+    return {
+      year: year, items: items, byMember: byMember, months: months,
+      monthTotals: monthTotals, annual: annual, avgMonth: r2(annual / 12),
+      peak: peak, itemCount: items.length
+    };
+  }
+
+  // 某人某年预算项的展开清单（UI 渲染「每月固定 / 各月份」用）
+  function memberPlan(d, year, memberId) {
+    var list = planItems(d, year, memberId).map(function (it) {
+      return { item: it, plan: itemPlan(it) };
+    });
+    return list;
+  }
+
+  function addBudgetItem(d, year, raw) {
+    var list = ensurePlans(d, year);
+    var it = normPlanItem(d, raw);
+    if (!it) return null;
+    list.push(it);
+    return it;
+  }
+  function updateBudgetItem(d, year, id, patch) {
+    var list = ensurePlans(d, year);
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) {
+      var merged = Object.assign({}, list[i], patch || {}, { id: list[i].id });
+      var it = normPlanItem(d, merged);
+      if (!it) return null;
+      list[i] = it;
+      return it;
+    }
+    return null;
+  }
+  function delBudgetItem(d, year, id) {
+    var list = ensurePlans(d, year);
+    var before = list.length;
+    var kept = list.filter(function (it) { return it.id !== id; });
+    if (kept.length) d.budgets.plans[String(year)] = kept; else delete d.budgets.plans[String(year)];
+    return kept.length < before;
+  }
+
+  // 兼容旧接口：按成员/月份/分类取预算 = 该成员当年所有预算项在该格子的计划合计
   function getBudget(d, year, memberId, month, catId) {
-    var yr = (d.budgets.byYear || {})[String(year)] || {};
-    var mm = yr[memberId] || {};
-    var cell = mm[String(month)] || {};
-    return num(cell[catId]);
+    var total = 0;
+    planItems(d, year, memberId).forEach(function (it) {
+      if (it.cat !== catId) return;
+      total = r2(total + itemPlan(it).months[clampMonth(month) - 1] || 0);
+    });
+    return total;
   }
+  // 兼容旧接口：写某格预算 → 归到该成员该分类的「分月自定」项里（没有则新建）
   function setBudget(d, year, memberId, month, catId, amount) {
-    var mm = ensureMemberBudget(d, year, memberId);
-    var mk = String(month);
-    var v = r2(Math.max(0, num(amount)));
-    if (!mm[mk]) mm[mk] = {};
-    if (v > 0) mm[mk][catId] = v; else delete mm[mk][catId];
-    if (!Object.keys(mm[mk]).length) delete mm[mk];
+    var list = ensurePlans(d, year);
+    var mk = String(clampMonth(month)), v = r2(Math.max(0, num(amount)));
+    var target = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].member === memberId && list[i].cat === catId && list[i].mode === 'custom') { target = list[i]; break; }
+    }
+    if (!target) {
+      if (v <= 0) return;
+      target = normPlanItem(d, { member: memberId, cat: catId, name: catName(d, 'expense', catId), mode: 'custom', amounts: {}, note: '' });
+      if (!target) return;
+      list.push(target);
+    }
+    var amounts = Object.assign({}, target.amounts || {});
+    if (v > 0) amounts[mk] = v; else delete amounts[mk];
+    if (!Object.keys(amounts).length) {
+      d.budgets.plans[String(year)] = list.filter(function (it) { return it.id !== target.id; });
+      if (!d.budgets.plans[String(year)].length) delete d.budgets.plans[String(year)];
+      return;
+    }
+    target.amounts = amounts;
+    target.amount = 0;
   }
-  // 某成员某年的预算网格：rows=分类×12月, monthTotals, annual, avgMonth
+
+  // 兼容旧网格视图：rows 按分类 × 12 月（数据来自预算项展开）
   function budgetGrid(d, year, memberId) {
     var cats = allCats(d, 'expense');
-    var yr = (d.budgets.byYear || {})[String(year)] || {};
-    var mm = yr[memberId] || {};
+    var list = planItems(d, year, memberId);
+    var cellsByCat = {};
+    cats.forEach(function (c) { cellsByCat[c.id] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; });
+    list.forEach(function (it) {
+      var pl = itemPlan(it);
+      if (!cellsByCat[it.cat]) return;
+      for (var m = 0; m < 12; m++) if (pl.months[m] > 0) cellsByCat[it.cat][m] = r2(cellsByCat[it.cat][m] + pl.months[m]);
+    });
     var rows = cats.map(function (c) {
-      var cells = [], total = 0;
-      for (var m = 1; m <= 12; m++) {
-        var v = num((mm[String(m)] || {})[c.id]);
-        cells.push(v);
-        total = r2(total + v);
-      }
+      var cells = cellsByCat[c.id], total = 0;
+      cells.forEach(function (v) { total = r2(total + v); });
       return { id: c.id, name: c.name, cells: cells, total: total };
     });
-    var monthTotals = [], annual = 0;
-    for (var m2 = 0; m2 < 12; m2++) {
-      var t = 0;
-      rows.forEach(function (r) { t = r2(t + r.cells[m2]); });
-      monthTotals.push(t);
-      annual = r2(annual + t);
-    }
-    return { year: year, memberId: memberId, rows: rows, monthTotals: monthTotals, annual: annual, avgMonth: r2(annual / 12) };
+    var monthTotals = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], annual = 0;
+    rows.forEach(function (r) {
+      for (var m = 0; m < 12; m++) monthTotals[m] = r2(monthTotals[m] + r.cells[m]);
+    });
+    monthTotals.forEach(function (v) { annual = r2(annual + v); });
+    return {
+      year: year, memberId: memberId, rows: rows, monthTotals: monthTotals,
+      annual: annual, avgMonth: r2(annual / 12), items: list
+    };
   }
-  // 两人合并：rows 带 byMember，perMember 带各自全年
+  // 兼容旧合并视图：rows 带 byMember；另附 items
   function budgetMerge(d, year) {
     var cats = allCats(d, 'expense');
     var per = d.members.map(function (m) {
@@ -365,47 +555,31 @@
     return {
       year: year, rows: rows,
       perMember: per.map(function (p) { return { id: p.id, name: p.name, annual: p.annual, months: p.monthTotals }; }),
-      monthTotals: monthTotals, annual: annual, avgMonth: r2(annual / 12)
+      monthTotals: monthTotals, annual: annual, avgMonth: r2(annual / 12),
+      items: planItems(d, year)
     };
   }
-  // 把某月的预算复制到全年（覆盖全年）
-  function copyMonthToYear(d, year, memberId, fromMonth) {
-    var mm = ensureMemberBudget(d, year, memberId);
-    var src = clone(mm[String(fromMonth)] || {});
+
+  // 沿用上一年：把上一年该成员的预算项复制到目标年（覆盖该成员目标年原有项），返回复制项数
+  function copyPrevYear(d, fromYear, toYear, memberId) {
+    var src = planItems(d, fromYear, memberId);
+    if (!src.length) return 0;
+    var list = ensurePlans(d, toYear).filter(function (it) { return it.member !== memberId; });
     var n = 0;
-    for (var m = 1; m <= 12; m++) {
-      if (Object.keys(src).length) { mm[String(m)] = clone(src); n++; }
-      else delete mm[String(m)];
-    }
+    src.forEach(function (it) {
+      var copy = normPlanItem(d, Object.assign({}, clone(it), { id: uid() }));
+      if (copy) { list.push(copy); n++; }
+    });
+    if (list.length) d.budgets.plans[String(toYear)] = list; else delete d.budgets.plans[String(toYear)];
     return n;
   }
-  // 把上一年的预算复制到该年（覆盖该年该成员）
-  function copyPrevYear(d, fromYear, toYear, memberId) {
-    var yk = String(fromYear);
-    var prev = ((d.budgets.byYear || {})[yk] || {})[memberId];
-    if (!prev) return 0;
-    var n = 0, has = false;
-    for (var m = 1; m <= 12; m++) {
-      var cell = clone(prev[String(m)] || {});
-      setBudgetClean(d, toYear, memberId, m, cell);
-      if (Object.keys(cell).length) has = true;
-      if (Object.keys(cell).length) n++;
-    }
-    return has ? n : 0;
-  }
-  function setBudgetClean(d, year, memberId, month, cell) {
-    var mm = ensureMemberBudget(d, year, memberId);
-    var mk = String(month);
-    var out = {};
-    Object.keys(cell || {}).forEach(function (cid) {
-      var v = r2(Math.max(0, num(cell[cid])));
-      if (v > 0 && d.cats.expense.some(function (c) { return c.id === cid; })) out[cid] = v;
-    });
-    if (Object.keys(out).length) mm[mk] = out; else delete mm[mk];
-  }
+  // 清空某成员某年的全部预算项
   function clearMemberYear(d, year, memberId) {
-    var yk = String(year);
-    if (d.budgets.byYear && d.budgets.byYear[yk]) delete d.budgets.byYear[yk][memberId];
+    var list = ensurePlans(d, year);
+    var kept = list.filter(function (it) { return it.member !== memberId; });
+    var removed = list.length - kept.length;
+    if (kept.length) d.budgets.plans[String(year)] = kept; else delete d.budgets.plans[String(year)];
+    return removed;
   }
 
   // ---------- CRUD ----------
@@ -690,8 +864,10 @@
     memberName: memberName, renameMember: renameMember,
     allCats: allCats, catName: catName, colorOf: colorOf, accountName: accountName,
     addCat: addCat, updateCat: updateCat, delCat: delCat, addCustomCat: addCustomCat, delCustomCat: delCustomCat,
+    MODES: MODES, itemPlan: itemPlan, planItems: planItems, memberPlan: memberPlan, budgetPlan: budgetPlan,
+    addBudgetItem: addBudgetItem, updateBudgetItem: updateBudgetItem, delBudgetItem: delBudgetItem,
     getBudget: getBudget, setBudget: setBudget, budgetGrid: budgetGrid, budgetMerge: budgetMerge,
-    copyMonthToYear: copyMonthToYear, copyPrevYear: copyPrevYear, clearMemberYear: clearMemberYear,
+    copyPrevYear: copyPrevYear, clearMemberYear: clearMemberYear,
     addTxn: addTxn, updateTxn: updateTxn, delTxn: delTxn,
     addAccount: addAccount, delAccount: delAccount,
     sum: sum, yearSum: yearSum, monthSum: monthSum, catRank: catRank, monthlyTrend: monthlyTrend,
