@@ -2192,3 +2192,143 @@ input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-
 /* ===== v56 家庭账本：云端同步状态标识 ===== */
 .ff-cloud-on{color:var(--ok)!important;font-weight:700}
 #ffDataCard .ff-data-note{line-height:1.75}
+
+/* ===== v57 家庭账本：还款提醒（每月还款日 / 每月金额 / 已还标记）===== */
+.ff-rp-card{padding-top:16px}
+.ff-rp-head{align-items:flex-start;flex-wrap:wrap}
+.ff-rp-head-t{min-width:200px;flex:1}
+.ff-rp-head-t h3{margin:0}
+.ff-rp-head-t p{margin:5px 0 0;font-size:12px;color:var(--muted);line-height:1.65;max-width:620px}
+.ff-rp-add{height:36px;flex:none}
+.ff-rp-empty{display:flex;flex-direction:column;gap:10px;background:var(--bg-soft);border:var(--border-w) dashed var(--line);border-radius:var(--radius-xs);padding:14px 16px}
+.ff-rp-empty-txt{display:flex;flex-direction:column;gap:3px}
+.ff-rp-empty-txt b{font-size:12.5px;font-weight:800;color:var(--txt)}
+.ff-rp-empty-txt span{font-size:11.5px;color:var(--muted);line-height:1.75}
+.ff-rp-empty-ex{display:flex;flex-wrap:wrap;gap:6px}
+.ff-rp-empty-ex i{font-style:normal;font-size:11px;color:var(--muted);background:var(--card);border:var(--border-w) solid var(--line);border-radius:999px;padding:2px 10px;white-space:nowrap}
+/* 下次还款 */
+.ff-rp-hero{display:flex;align-items:center;gap:14px;background:var(--bg-soft);border:var(--border-w) solid var(--line);border-radius:var(--radius-xs);padding:12px 14px;margin-bottom:12px;flex-wrap:wrap}
+.ff-rp-hero.over{border-color:var(--err)}
+.ff-rp-hero-date{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;background:var(--pink-tint);border:var(--border-w) solid var(--brand);border-radius:var(--radius-xs);padding:7px 12px;min-width:96px}
+.ff-rp-hero-date b{font-size:20px;font-weight:800;color:var(--brand-d);font-variant-numeric:tabular-nums;line-height:1.15;white-space:nowrap}
+.ff-rp-hero-date b small{font-size:11px;font-weight:700;margin:0 1px}
+.ff-rp-hero-date em{font-style:normal;font-size:10.5px;font-weight:800;color:var(--brand-d);white-space:nowrap}
+.ff-rp-hero.over .ff-rp-hero-date{background:var(--card);border-color:var(--err)}
+.ff-rp-hero.over .ff-rp-hero-date b,.ff-rp-hero.over .ff-rp-hero-date em{color:var(--err)}
+.ff-rp-hero-main{flex:1;min-width:150px;display:flex;flex-direction:column;gap:2px}
+.ff-rp-hero-main span{font-size:10.5px;font-weight:700;color:var(--muted)}
+.ff-rp-hero-main b{font-size:15px;font-weight:800;color:var(--txt);overflow-wrap:anywhere}
+.ff-rp-hero-main i{font-style:normal;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.ff-rp-hero-r{display:flex;flex-direction:column;align-items:flex-end;gap:6px;margin-left:auto}
+.ff-rp-hero-r>b{font-size:19px;font-weight:800;color:var(--txt);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ff-rp-paybtn{height:32px;min-height:32px;padding:5px 14px!important;font-size:12px!important}
+/* 统计 */
+.ff-rp-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.ff-rp-stat{background:var(--bg-soft);border:var(--border-w) solid var(--line);border-radius:var(--radius-xs);padding:10px 13px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.ff-rp-stat span{font-size:11px;font-weight:700;color:var(--muted)}
+.ff-rp-stat b{font-size:17px;font-weight:800;color:var(--txt);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ff-rp-stat i{font-style:normal;font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ff-rp-stat.ok b{color:var(--ok)}
+/* 还款项目 */
+.ff-rp-list{display:flex;flex-direction:column;gap:7px;margin-bottom:14px}
+.ff-rp-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:10px;background:var(--bg-soft);border:var(--border-w) solid var(--line);border-radius:var(--radius-xs);padding:9px 11px;transition:border-color .15s}
+.ff-rp-item:hover{border-color:var(--brand)}
+.ff-rp-daybadge{flex:none;width:40px;height:40px;border-radius:11px;background:var(--card);border:var(--border-w) solid var(--line);display:flex;align-items:baseline;justify-content:center;gap:1px;padding-top:8px;box-sizing:border-box}
+.ff-rp-daybadge b{font-size:17px;font-weight:800;color:var(--brand-d);line-height:1;font-variant-numeric:tabular-nums}
+.ff-rp-daybadge small{font-size:10px;font-weight:700;color:var(--muted)}
+.ff-rp-main{min-width:0;display:flex;flex-direction:column;gap:4px}
+.ff-rp-title{display:flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:13px;line-height:1.5}
+.ff-rp-title b{font-weight:800;color:var(--txt);overflow-wrap:anywhere}
+.ff-rp-meta{font-size:11px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.ff-rp-amt{text-align:right;display:flex;flex-direction:column;gap:2px;min-width:86px}
+.ff-rp-amt b{font-size:15px;font-weight:800;color:var(--txt);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ff-rp-amt b small{font-size:10px;font-weight:600;color:var(--muted);margin-left:1px}
+.ff-rp-amt i{font-style:normal;font-size:10.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+/* 12 个月还款安排 */
+.ff-rp-grid-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.ff-rp-grid-h b{font-size:13px;font-weight:800;color:var(--txt)}
+.ff-rp-grid-h span{font-size:11px;color:var(--muted)}
+.ff-rp-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.ff-rp-cell{background:var(--card);border:var(--border-w) solid var(--line);border-radius:var(--radius-xs);padding:8px 9px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.ff-rp-cell.zero{background:var(--bg-soft);border-style:dashed}
+.ff-rp-cell.cur{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
+.ff-rp-cell.done{border-color:var(--ok)}
+.ff-rp-cell-h{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0}
+.ff-rp-cell-h span{font-size:11.5px;font-weight:800;color:var(--muted);white-space:nowrap;flex:none}
+.ff-rp-cell.cur .ff-rp-cell-h span{color:var(--brand-d)}
+.ff-rp-cell-h b{font-size:12px;font-weight:800;color:var(--txt);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ff-rp-cell.zero .ff-rp-cell-h b{color:var(--muted);font-weight:600}
+.ff-rp-cell-l{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ff-rp-none{font-size:10.5px;color:var(--muted);opacity:.75}
+.ff-rp-due{display:flex;align-items:center;gap:5px;width:100%;border:var(--border-w) solid var(--line);background:var(--bg-soft);color:var(--txt);border-radius:8px;padding:4px 6px;font-family:inherit;font-size:11px;cursor:pointer;text-align:left;transition:.15s;min-width:0;box-sizing:border-box}
+.ff-rp-due:hover{border-color:var(--brand);background:var(--pink-tint)}
+.ff-rp-due:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.ff-rp-mark{flex:none;width:14px;height:14px;border-radius:50%;border:var(--border-w) solid var(--soft);display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:9px;font-weight:800;color:transparent;line-height:1;box-sizing:border-box}
+.ff-rp-due.paid{background:var(--card);border-color:var(--ok)}
+.ff-rp-due.paid .ff-rp-mark{background:var(--ok);border-color:var(--ok);color:var(--card)}
+.ff-rp-due.paid .ff-rp-due-t{color:var(--muted);text-decoration:line-through}
+.ff-rp-due.paid b{color:var(--muted)}
+.ff-rp-due-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
+.ff-rp-due-t em{font-style:normal;font-weight:800;color:var(--brand-d);margin-right:3px;font-variant-numeric:tabular-nums}
+.ff-rp-due.paid .ff-rp-due-t em{color:var(--muted)}
+.ff-rp-due b{font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* 各月清单里的还款行 */
+.ff-rp-mrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:10px;background:var(--bg-soft);border:var(--border-w) solid var(--line);border-radius:var(--radius-xs);padding:8px 11px;transition:border-color .15s}
+.ff-rp-mrow:hover{border-color:var(--brand)}
+.ff-rp-mrow.paid{background:var(--card)}
+.ff-rp-mday{flex:none;width:34px;height:34px;border-radius:9px;background:var(--card);border:var(--border-w) solid var(--line);display:flex;align-items:baseline;justify-content:center;gap:1px;padding-top:7px;box-sizing:border-box}
+.ff-rp-mday b{font-size:14px;font-weight:800;color:var(--brand-d);line-height:1;font-variant-numeric:tabular-nums}
+.ff-rp-mday small{font-size:9px;font-weight:700;color:var(--muted)}
+.ff-rp-mmain{min-width:0;display:flex;flex-direction:column;gap:3px}
+.ff-rp-mtitle{display:flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:12.5px;line-height:1.5}
+.ff-rp-mtitle b{font-weight:800;color:var(--txt);overflow-wrap:anywhere}
+.ff-rp-mmeta{font-size:10.5px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
+.ff-rp-paidchip{color:var(--ok);border-color:var(--ok);background:var(--card)}
+.ff-rp-mamt{text-align:right;min-width:80px}
+.ff-rp-mamt b{font-size:14px;font-weight:800;color:var(--txt);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ff-rp-mpay{flex:none;border:var(--border-w) solid var(--line);background:var(--card);color:var(--brand-d);border-radius:999px;padding:4px 11px;font-size:11px;font-weight:700;font-family:inherit;cursor:pointer;transition:.15s;white-space:nowrap;line-height:1.6}
+.ff-rp-mpay:hover{border-color:var(--brand);background:var(--pink-tint)}
+.ff-rp-mpay:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.ff-rp-mpay.on{background:var(--ok);border-color:var(--ok);color:var(--card)}
+.ff-exec-note{margin-top:10px;line-height:1.7}
+/* 还款弹窗 */
+.ff-repay-modal{width:min(540px,100%);max-height:94dvh;overflow-y:auto}
+.ff-repay-modes{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ff-repay-modal .ff-modal-foot{margin-top:2px}
+.ff-rp-delbtn{margin-right:auto}
+/* 总览还款提醒横幅 */
+.ff-rp-alert{grid-column:1/-1;display:flex;align-items:center;gap:11px;background:var(--pink-tint);border:var(--border-w) solid var(--brand);border-radius:var(--radius);padding:10px 15px;box-shadow:var(--shadow);min-width:0}
+.ff-rp-alert.over{background:var(--bg-soft);border-color:var(--err)}
+.ff-rp-alert-ico{flex:none;width:34px;height:34px;border-radius:50%;background:var(--brand);color:var(--card);display:grid;place-items:center}
+.ff-rp-alert.over .ff-rp-alert-ico{background:var(--err)}
+.ff-rp-alert-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.ff-rp-alert-txt b{font-size:11.5px;font-weight:800;color:var(--brand-d)}
+.ff-rp-alert.over .ff-rp-alert-txt b{color:var(--err)}
+.ff-rp-alert-txt span{font-size:12.5px;font-weight:700;color:var(--txt);line-height:1.5;overflow-wrap:anywhere}
+.ff-rp-alert .ff-plan-addlink{flex:none}
+@media (max-width:900px){
+  .ff-rp-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:640px){
+  .ff-rp-stats{grid-template-columns:1fr 1fr;gap:8px}
+  .ff-rp-stats .ff-rp-stat:first-child{grid-column:1/-1}
+  .ff-rp-stat b{font-size:16px}
+  .ff-rp-hero{padding:10px 12px;gap:10px}
+  .ff-rp-hero-main{min-width:0}
+  .ff-rp-hero-r{flex-direction:row;align-items:center;justify-content:space-between;flex-basis:100%;margin-left:0;padding-top:8px;border-top:var(--border-w) solid var(--line)}
+  .ff-rp-item{grid-template-columns:auto minmax(0,1fr) auto;gap:7px 8px;padding:9px 10px}
+  .ff-rp-daybadge{grid-row:1/span 2;align-self:start}
+  .ff-rp-main{grid-column:2;grid-row:1}
+  .ff-rp-amt{grid-column:2/-1;grid-row:2;flex-direction:row;align-items:baseline;gap:6px;flex-wrap:wrap;text-align:left;min-width:0}
+  .ff-rp-item .ff-bpi-act{grid-column:3;grid-row:1;align-self:start}
+  .ff-rp-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .ff-rp-cell{padding:7px 8px}
+  .ff-rp-alert{padding:9px 12px;gap:9px;flex-wrap:wrap}
+  .ff-rp-alert .ff-plan-addlink{margin-left:43px}
+  .ff-rp-mrow{grid-template-columns:auto minmax(0,1fr) auto;gap:7px 8px;padding:8px 10px}
+  .ff-rp-mday{grid-row:1/span 2;align-self:start}
+  .ff-rp-mmain{grid-column:2;grid-row:1}
+  .ff-rp-mamt{grid-column:2;grid-row:2;text-align:left;min-width:0}
+  .ff-rp-mpay{grid-column:3;grid-row:1/span 2;align-self:center}
+  .ff-repay-modal{padding:16px 14px}
+}
