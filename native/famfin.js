@@ -252,7 +252,12 @@
   function memberTabsHtml(active) {
     return '<div class="ff-btabs" id="ffMemberTabs">' +
       d.members.map(function (m) {
-        return '<button class="ff-btab' + (active === m.id ? ' on' : '') + '" data-bmember="' + esc(m.id) + '">' + esc(m.name) + ' 的预算</button>';
+        return '<span class="ff-btab-wrap">' +
+          '<button class="ff-btab' + (active === m.id ? ' on' : '') + '" data-bmember="' + esc(m.id) + '">' + esc(m.name) + ' 的预算</button>' +
+          '<button class="ff-btab-edit' + (active === m.id ? ' on' : '') + '" type="button" data-renamem="' + esc(m.id) + '" title="修改「' + esc(m.name) + '」的名称" aria-label="修改成员名称">' +
+            '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>' +
+          '</button>' +
+        '</span>';
       }).join('') +
       '<button class="ff-btab ff-btab-all' + (active === 'all' ? ' on' : '') + '" data-bmember="all">合并汇总</button>' +
       '</div>';
@@ -395,10 +400,18 @@
 
   function bindBudget(host, y, mid, isAll) {
     $('#ffMemberTabs').onclick = function (e) {
+      var ed = e.target.closest('[data-renamem]');
+      if (ed) { openRenameMember(ed.getAttribute('data-renamem')); return; }
       var b = e.target.closest('[data-bmember]');
       if (!b) return;
-      budgetMember = b.getAttribute('data-bmember');
+      var next = b.getAttribute('data-bmember');
+      if (next === budgetMember) return;
+      budgetMember = next;
       renderBudget(host);
+    };
+    $('#ffMemberTabs').ondblclick = function (e) {
+      var b = e.target.closest('[data-bmember]');
+      if (b && b.getAttribute('data-bmember') !== 'all') openRenameMember(b.getAttribute('data-bmember'));
     };
     $('#ffBudgetYear').onchange = function () {
       d.budgets.year = +this.value; save(); renderBudget(host);
@@ -433,6 +446,37 @@
       if (!confirm('清空 ' + C.memberName(d, mid) + ' ' + y + ' 年的全部预算？')) return;
       C.clearMemberYear(d, y, mid); save(); renderBudget(host); toast('已清空该成员本年预算');
     };
+  }
+
+  // 预算页直接改成员名称（也可双击页签）
+  function openRenameMember(id) {
+    var cur = d.members.filter(function (m) { return m.id === id; })[0];
+    if (!cur) return;
+    var mask = $('#ffMask');
+    mask.innerHTML =
+      '<div class="ff-modal ff-rename-modal" id="ffRenameModal" role="dialog" aria-modal="true" aria-label="修改成员名称">' +
+        '<div class="ff-modal-h"><h3>修改成员名称</h3><button id="ffRenameClose" aria-label="关闭">×</button></div>' +
+        '<label class="ff-field"><span>成员名称</span><input id="ffRenameInput" class="ff-input" maxlength="10" value="' + esc(cur.name) + '" placeholder="如：老公 / 老婆 / 爸爸" autocomplete="off" /></label>' +
+        '<div class="ff-hint">改名后预算页签、记账成员、报表和合并汇总都会同步更新；历史流水归属不变。</div>' +
+        '<div class="ff-modal-foot"><button class="ot-btn ghost" id="ffRenameCancel">取消</button><button class="ot-btn primary" id="ffRenameSave">保存</button></div>' +
+      '</div>';
+    mask.hidden = false;
+    var inp = $('#ffRenameInput');
+    function submit() {
+      var nv = inp.value.trim();
+      if (!nv) { toast('成员名称不能为空'); inp.focus(); return; }
+      if (nv === cur.name) { closeModal(); return; }
+      if (!C.renameMember(d, id, nv)) { toast('已有同名成员，换个名字吧'); inp.focus(); return; }
+      save(); closeModal(); showView(view); toast('成员名称已改为「' + nv + '」');
+    }
+    $('#ffRenameClose').onclick = closeModal;
+    $('#ffRenameCancel').onclick = closeModal;
+    $('#ffRenameSave').onclick = submit;
+    inp.onkeydown = function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); submit(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeModal(); }
+    };
+    setTimeout(function () { inp.focus(); inp.select(); }, 50);
   }
 
   // ================= 报表 =================
