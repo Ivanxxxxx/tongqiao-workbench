@@ -66,7 +66,7 @@
             '<textarea id="plPrompt" rows="9" placeholder="从左侧选一条提示词，或在这里自己写"></textarea>' +
           '</div>' +
 
-          '<div class="wg-step"><span class="wg-stepn">2</span><b>上传参考文件（可选）</b><span class="wg-tip">勾选后生成时检索相关段落注入，文件只存本机</span></div>' +
+          '<div class="wg-step"><span class="wg-stepn">2</span><b>上传参考文件（可选）</b><span class="wg-tip">勾选后生成时检索相关段落注入，内容自动云同步</span></div>' +
           '<div class="gd-upload" id="plUploadBox">' +
             '<label class="ot-btn ghost gd-uplabel">＋ 上传参考文件' +
               '<input type="file" id="plFiles" multiple accept=".doc,.docx,.pdf,.txt,.md,.markdown,.csv,.json" hidden /></label>' +
@@ -210,7 +210,7 @@
     cat = rec.cat; drawCats(); drawList();
     selectPrompt(rec.id);
     toast(editing ? '已更新提示词' : '已新增提示词');
-    status('已保存到本机：' + rec.title);
+    status('已保存：' + rec.title);
   }
 
   // ---------- 参考文件 ----------
