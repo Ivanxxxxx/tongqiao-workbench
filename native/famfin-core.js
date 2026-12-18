@@ -1,7 +1,9 @@
-/* 统侨科工作台 · 家庭账本核心逻辑 v55
- * 纯数据层：成员 / 分类 / 账户 / 流水 / 年度预算计划项 / 周期记账 / 统计 / CSV。
+/* 统侨科工作台 · 家庭账本核心逻辑 v57
+ * 纯数据层：成员 / 分类 / 账户 / 流水 / 年度预算计划项 / 还款提醒 / 周期记账 / 统计 / CSV。
  * 不依赖 DOM，可被 Node 直接 require 做单测；浏览器挂到 window.TQFamFinCore。
  * 日期统一 YYYY-MM-DD；金额以元为单位的数字，展示层再格式化。
+ * v57 还款提醒：repayments = [{ id, name, member, day(1-31), mode(fixed|custom), amount, amounts, account, note, paid:{'YYYY-MM':true} }]
+ *   每月还款日超过当月天数时按当月最后一天（如 31 日在小月按 30/28 日）；paid 按月记录已还。
  * v55 预算结构：budgets.plans[year] = 预算项数组，每项 = { id, member, cat, name, mode, ... }
  *   mode: once 单次某月 | monthly 起止月每月 | multi 多个月份各一次 | custom 分月不同金额
  *   兼容旧版 byYear / byCat：norm 时自动迁移为 custom 预算项，不丢历史数据。
@@ -82,12 +84,15 @@
       txns: [],
       // 年度预算项：plans[year] = [预算项...]（成员 × 事项 × 发生月份）
       budgets: { year: nowYear(), plans: {} },
+      // 还款提醒：每月几号还、还多少（房贷 / 车贷 / 信用卡…）
+      repayments: [],
       recurring: []
     };
   }
 
   // ---------- 预算项归一化（v55 年度计划项）----------
   var MODES = ['once', 'monthly', 'multi', 'custom'];
+  var REPAY_ROW_ID = '__repay'; // 预算「还款」合并行的固定 id（分类表 / 执行表 / 合并表共用）
   function clampMonth(v) { var m = parseInt(v, 10); return (m >= 1 && m <= 12) ? m : 1; }
 
   // 单个预算项清洗：成员/分类/名称/发生方式/月份/金额 全部容错
@@ -237,6 +242,9 @@
     b.accounts = Array.isArray(d.accounts) && d.accounts.length ? d.accounts.map(function (a) {
       return { id: a.id || uid(), name: String(a.name || '账户'), type: a.type || '其他', init: num(a.init) };
     }) : b.accounts;
+
+    // 还款提醒（v57）
+    b.repayments = normRepayments(b, d.repayments);
 
     // 预算：v55 plans 优先；老数据 byYear / byCat 自动迁移为预算项
     var memberIds = b.members.map(function (m) { return m.id; });
@@ -391,10 +399,11 @@
   }
 
   // 年度预算总览：全员/各成员全年、12 个月合计与各成员分摊、最高月
+  // v57：每月还款（repayments）并入合计与月度分摊；repay* 字段单独给出还款部分
   function budgetPlan(d, year) {
     var items = planItems(d, year);
     var byMember = d.members.map(function (m) {
-      return { id: m.id, name: m.name, annual: 0, months: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], itemCount: 0, count: 0 };
+      return { id: m.id, name: m.name, annual: 0, months: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], itemCount: 0, count: 0, repayAnnual: 0, repayCount: 0, repayItemCount: 0, repayPaidAnnual: 0 };
     });
     var mapM = {}; byMember.forEach(function (p) { mapM[p.id] = p; });
     var months = [];
@@ -419,6 +428,33 @@
         }
       }
     });
+    // 还款提醒并入预算：每月固定还款金额算进当月/全年合计与成员分摊
+    var rep = repaymentPlan(d, year);
+    var repM = {}; rep.byMember.forEach(function (p) { repM[p.id] = p; });
+    byMember.forEach(function (p) {
+      var r = repM[p.id];
+      if (!r || r.annual <= 0) return;
+      p.repayAnnual = r.annual;
+      p.repayCount = r.count;
+      p.repayItemCount = r.itemCount;
+      p.repayPaidAnnual = r.paidAnnual;
+      p.annual = r2(p.annual + r.annual);
+      p.count += r.count;
+      for (var k = 0; k < 12; k++) {
+        if (r.months[k] > 0) {
+          p.months[k] = r2(p.months[k] + r.months[k]);
+          months[k].byMember[p.id] = r2((months[k].byMember[p.id] || 0) + r.months[k]);
+        }
+      }
+    });
+    for (var rm = 0; rm < 12; rm++) {
+      var rv = rep.monthTotals[rm];
+      if (rv > 0) {
+        monthTotals[rm] = r2(monthTotals[rm] + rv);
+        months[rm].total = r2(months[rm].total + rv);
+        months[rm].count += rep.months[rm].count;
+      }
+    }
     var annual = 0;
     monthTotals.forEach(function (v) { annual = r2(annual + v); });
     var peak = { m: 0, total: 0 };
@@ -426,7 +462,9 @@
     return {
       year: year, items: items, byMember: byMember, months: months,
       monthTotals: monthTotals, annual: annual, avgMonth: r2(annual / 12),
-      peak: peak, itemCount: items.length
+      peak: peak, itemCount: items.length,
+      repayAnnual: rep.annual, repayCount: rep.count, repayItemCount: rep.itemCount,
+      repayPaidAnnual: rep.paidAnnual, monthRepay: rep.monthTotals
     };
   }
 
@@ -514,6 +552,9 @@
       cells.forEach(function (v) { total = r2(total + v); });
       return { id: c.id, name: c.name, cells: cells, total: total };
     });
+    // v57：每月还款并入（作为「还款」行排在分类之后，计入月度/年度合计）
+    var rep = repaymentPlan(d, year, memberId || '');
+    if (rep.annual > 0) rows.push({ id: REPAY_ROW_ID, name: '还款', cells: rep.monthTotals.slice(), total: rep.annual });
     var monthTotals = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], annual = 0;
     rows.forEach(function (r) {
       for (var m = 0; m < 12; m++) monthTotals[m] = r2(monthTotals[m] + r.cells[m]);
@@ -521,26 +562,29 @@
     monthTotals.forEach(function (v) { annual = r2(annual + v); });
     return {
       year: year, memberId: memberId, rows: rows, monthTotals: monthTotals,
-      annual: annual, avgMonth: r2(annual / 12), items: list
+      annual: annual, avgMonth: r2(annual / 12), items: list, repayAnnual: rep.annual
     };
   }
-  // 兼容旧合并视图：rows 带 byMember；另附 items
+  // 兼容旧合并视图：rows 带 byMember；另附 items（含「还款」合并行）
   function budgetMerge(d, year) {
-    var cats = allCats(d, 'expense');
+    var rep = repaymentPlan(d, year);
+    var catDefs = allCats(d, 'expense').map(function (c) { return { id: c.id, name: c.name }; });
+    if (rep.annual > 0) catDefs.push({ id: REPAY_ROW_ID, name: '还款' });
     var per = d.members.map(function (m) {
-      var g = budgetGrid(d, year, m.id);
-      return { id: m.id, name: m.name, annual: g.annual, monthTotals: g.monthTotals, grid: g };
+      var g = budgetGrid(d, year, m.id), rowMap = {};
+      g.rows.forEach(function (r) { rowMap[r.id] = r; });
+      return { id: m.id, name: m.name, annual: g.annual, monthTotals: g.monthTotals, grid: g, rowMap: rowMap };
     });
-    var rows = cats.map(function (c, ci) {
+    var rows = catDefs.map(function (c) {
       var byMember = {}, total = 0, months = [];
       per.forEach(function (p) {
-        var v = p.grid.rows[ci].total;
+        var v = p.rowMap[c.id] ? p.rowMap[c.id].total : 0;
         byMember[p.id] = v;
         total = r2(total + v);
       });
       for (var m = 0; m < 12; m++) {
         var mt = 0;
-        per.forEach(function (p) { mt = r2(mt + p.grid.rows[ci].cells[m]); });
+        per.forEach(function (p) { mt = r2(mt + (p.rowMap[c.id] ? p.rowMap[c.id].cells[m] : 0)); });
         months.push(mt);
       }
       return { id: c.id, name: c.name, byMember: byMember, total: total, cells: months };
@@ -556,7 +600,7 @@
       year: year, rows: rows,
       perMember: per.map(function (p) { return { id: p.id, name: p.name, annual: p.annual, months: p.monthTotals }; }),
       monthTotals: monthTotals, annual: annual, avgMonth: r2(annual / 12),
-      items: planItems(d, year)
+      items: planItems(d, year), repayAnnual: rep.annual
     };
   }
 
@@ -580,6 +624,209 @@
     var removed = list.length - kept.length;
     if (kept.length) d.budgets.plans[String(year)] = kept; else delete d.budgets.plans[String(year)];
     return removed;
+  }
+
+  // ---------- 还款提醒（v57：每月还款日 / 每月还款金额 / 已还标记）----------
+  // 每月还款日 1-31；小月没有该日时按当月最后一天
+  function clampDay(v) { var n = parseInt(v, 10); return (n >= 1 && n <= 31) ? n : 1; }
+  function daysInMonth(year, month) { return new Date(+year, +month, 0).getDate(); }
+  function dueDayOf(year, month, day) { return Math.min(clampDay(day), daysInMonth(year, month)); }
+  function isYm(v) { return typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v); }
+
+  // 单个还款计划清洗：名称/成员/还款日/金额/各月金额/账户/备注/已还标记 全部容错
+  function normRepayment(d, raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var memberIds = d.members.map(function (m) { return m.id; });
+    var member = memberIds.indexOf(String(raw.member)) >= 0 ? String(raw.member) : memberIds[0];
+    var acc = String(raw.account || '');
+    if (acc && !(d.accounts || []).some(function (a) { return a.id === acc; })) acc = '';
+    var it = {
+      id: raw.id ? String(raw.id) : uid(),
+      name: String(raw.name == null ? '' : raw.name).trim().slice(0, 20) || '还款',
+      member: member,
+      day: clampDay(raw.day),
+      mode: raw.mode === 'custom' ? 'custom' : 'fixed',
+      amount: r2(Math.max(0, num(raw.amount))),
+      amounts: {},
+      account: acc,
+      note: String(raw.note == null ? '' : raw.note).trim().slice(0, 40),
+      paid: {}
+    };
+    if (raw.amounts && typeof raw.amounts === 'object') {
+      for (var mo = 1; mo <= 12; mo++) {
+        var v = r2(Math.max(0, num(raw.amounts[String(mo)] != null ? raw.amounts[String(mo)] : raw.amounts[mo])));
+        if (v > 0) it.amounts[String(mo)] = v;
+      }
+    }
+    if (raw.paid && typeof raw.paid === 'object') {
+      Object.keys(raw.paid).forEach(function (k) {
+        if (isYm(k) && raw.paid[k]) it.paid[k] = true;
+      });
+    }
+    return it;
+  }
+  function normRepayments(d, rawList) {
+    var out = [];
+    if (!Array.isArray(rawList)) return out;
+    rawList.forEach(function (raw) {
+      var it = normRepayment(d, raw);
+      if (it) out.push(it);
+    });
+    return out;
+  }
+
+  // 某项还款在第 m 月应还多少（custom 按各月填的金额，其余月份为 0）
+  function repayMonthAmount(rep, m) {
+    if (!rep) return 0;
+    if (rep.mode === 'custom') return r2(Math.max(0, num((rep.amounts || {})[String(m)])));
+    return r2(Math.max(0, num(rep.amount)));
+  }
+
+  function repaymentList(d) { return (d.repayments || []).slice(); }
+  function findRepayment(d, id) {
+    var list = d.repayments || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function addRepayment(d, raw) {
+    if (!Array.isArray(d.repayments)) d.repayments = [];
+    var it = normRepayment(d, raw);
+    if (!it) return null;
+    d.repayments.push(it);
+    return it;
+  }
+  function updateRepayment(d, id, patch) {
+    var list = d.repayments || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) {
+      var merged = Object.assign({}, list[i], patch || {}, { id: list[i].id });
+      var it = normRepayment(d, merged);
+      if (!it) return null;
+      if (!patch || !('paid' in patch)) it.paid = Object.assign({}, list[i].paid || {});
+      list[i] = it;
+      return it;
+    }
+    return null;
+  }
+  function delRepayment(d, id) {
+    var list = d.repayments || [];
+    var kept = list.filter(function (it) { return it.id !== id; });
+    if (kept.length === list.length) return false;
+    d.repayments = kept;
+    return true;
+  }
+  // 标记 / 取消某月已还；返回操作后的已还状态（找不到返回 null）
+  function setRepaid(d, id, ym, on) {
+    if (!isYm(ym)) return null;
+    var rep = findRepayment(d, id);
+    if (!rep) return null;
+    if (!rep.paid) rep.paid = {};
+    if (on) rep.paid[ym] = true; else delete rep.paid[ym];
+    return !!on;
+  }
+  function toggleRepaid(d, id, ym) {
+    var rep = findRepayment(d, id);
+    if (!rep) return null;
+    return setRepaid(d, id, ym, !(rep.paid && rep.paid[ym]));
+  }
+
+  // 年度还款计划：12 个月每月合计 + 逐笔到期明细（日期/金额/是否已还）+ 成员分摊
+  function repaymentPlan(d, year, memberId) {
+    year = +year || nowYear();
+    var reps = (d.repayments || []).filter(function (r) { return !memberId || r.member === memberId; });
+    var byMember = d.members.map(function (m) {
+      return { id: m.id, name: m.name, annual: 0, count: 0, paidAnnual: 0, paidCount: 0, itemCount: 0, months: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+    });
+    var mapM = {}; byMember.forEach(function (p) { mapM[p.id] = p; });
+    var months = [];
+    for (var i = 0; i < 12; i++) months.push({ m: i + 1, total: 0, count: 0, paidTotal: 0, paidCount: 0, items: [] });
+    var items = [], annual = 0, count = 0, paidAnnual = 0, paidCount = 0, itemCount = 0;
+    reps.forEach(function (rep) {
+      var rmonths = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], total = 0, n = 0, pMonths = 0, pSum = 0;
+      for (var m = 1; m <= 12; m++) {
+        var amt = repayMonthAmount(rep, m);
+        if (amt <= 0) continue;
+        var ym = year + '-' + pad(m);
+        var dd = dueDayOf(year, m, rep.day);
+        var paid = !!(rep.paid && rep.paid[ym]);
+        var mo = months[m - 1];
+        rmonths[m - 1] = amt; total = r2(total + amt); n++;
+        mo.total = r2(mo.total + amt); mo.count++;
+        mo.items.push({
+          repId: rep.id, name: rep.name, member: rep.member, memberName: memberName(d, rep.member),
+          day: dd, wantDay: rep.day, date: year + '-' + pad(m) + '-' + pad(dd), ym: ym,
+          amount: amt, paid: paid, note: rep.note, account: rep.account
+        });
+        if (paid) {
+          pMonths++; pSum = r2(pSum + amt);
+          mo.paidTotal = r2(mo.paidTotal + amt); mo.paidCount++;
+          paidAnnual = r2(paidAnnual + amt); paidCount++;
+        }
+      }
+      var p = mapM[rep.member] || mapM[d.members[0].id];
+      if (p) {
+        p.annual = r2(p.annual + total); p.count += n;
+        p.paidAnnual = r2(p.paidAnnual + pSum); p.paidCount += pMonths;
+        if (n > 0) p.itemCount++;
+        for (var pk = 0; pk < 12; pk++) if (rmonths[pk] > 0) p.months[pk] = r2(p.months[pk] + rmonths[pk]);
+      }
+      annual = r2(annual + total); count += n;
+      if (n > 0) itemCount++;
+      items.push({
+        id: rep.id, name: rep.name, member: rep.member, day: rep.day, mode: rep.mode,
+        amount: rep.amount, amounts: rep.amounts, account: rep.account, note: rep.note,
+        months: rmonths, total: total, count: n, paidMonths: pMonths, paidTotal: pSum, paid: rep.paid
+      });
+    });
+    months.forEach(function (mo) {
+      mo.items.sort(function (a, b) { return a.day - b.day || (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0)); });
+    });
+    return {
+      year: year, items: items, byMember: byMember, months: months,
+      monthTotals: months.map(function (mo) { return mo.total; }),
+      annual: annual, count: count, itemCount: itemCount,
+      paidAnnual: paidAnnual, paidCount: paidCount,
+      unpaidAnnual: r2(annual - paidAnnual), unpaidCount: count - paidCount,
+      avgMonth: r2(annual / 12)
+    };
+  }
+
+  // 距今天最近的下一次未还还款（含当月已过还款日但未标记已还的）；最多返回 limit 笔
+  function repaymentUpcoming(d, fromDate, limit, memberId) {
+    var base = normalizeDate(fromDate) || today();
+    limit = limit || 3;
+    var by = +base.slice(0, 4), bm = +base.slice(5, 7);
+    var reps = (d.repayments || []).filter(function (r) { return !memberId || r.member === memberId; });
+    var out = [];
+    if (!reps.length) return out;
+    for (var k = 0; k < 24 && out.length < limit; k++) {
+      var yy = by + Math.floor((bm - 1 + k) / 12);
+      var mm = ((bm - 1 + k) % 12) + 1;
+      var ym = yy + '-' + pad(mm);
+      for (var i = 0; i < reps.length; i++) {
+        var rep = reps[i];
+        var amt = repayMonthAmount(rep, mm);
+        if (amt <= 0) continue;
+        if (rep.paid && rep.paid[ym]) continue;
+        var dd = dueDayOf(yy, mm, rep.day);
+        var date = yy + '-' + pad(mm) + '-' + pad(dd);
+        if (k > 0 && date < base) continue;
+        var diff = dayDiff(base, date);
+        out.push({
+          repId: rep.id, name: rep.name, member: rep.member, memberName: memberName(d, rep.member),
+          ym: ym, date: date, day: dd, amount: amt, daysLeft: diff, overdue: diff < 0, note: rep.note
+        });
+      }
+    }
+    out.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
+    });
+    return out.slice(0, limit);
+  }
+  function dayDiff(from, to) {
+    var a = Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10));
+    var b = Date.UTC(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8, 10));
+    return Math.round((b - a) / 86400000);
   }
 
   // ---------- CRUD ----------
@@ -625,6 +872,8 @@
   function delAccount(d, id) {
     if (d.accounts.length <= 1) return false;
     if (d.txns.some(function (t) { return t.account === id || t.toAccount === id; })) return false;
+    // 还款提醒里引用的扣款账户一并清掉，避免残留未知账户
+    (d.repayments || []).forEach(function (r) { if (r.account === id) r.account = ''; });
     d.accounts = d.accounts.filter(function (a) { return a.id !== id; }); return true;
   }
 
@@ -695,24 +944,30 @@
 
   // 预算执行：年度合计（12个月之和）/ 当月预算（按当前月份）/ 按分类年度
   // memberId 传空 = 合并全家
+  // v57：还款并入预算与已用（已还标记），byCat 追加「还款」行（已还 / 应还）
   function budgetProgress(d, year, memberId) {
     var from = year + '-01-01', to = year + '-12-31';
     function inM(t) { return !memberId || t.member === memberId; }
     var grid = memberId ? budgetGrid(d, year, memberId) : budgetMerge(d, year);
-    var used = 0;
+    var rep = repaymentPlan(d, year, memberId || '');
+    var txnUsed = 0;
     d.txns.forEach(function (t) {
-      if (t.type === 'expense' && inRange(t.date, from, to) && inM(t)) used = r2(used + t.amount);
+      if (t.type === 'expense' && inRange(t.date, from, to) && inM(t)) txnUsed = r2(txnUsed + t.amount);
     });
+    var used = r2(txnUsed + rep.paidAnnual);
     var now = new Date(), curYm = now.getFullYear() + '-' + pad(now.getMonth() + 1);
     var monthly = grid.monthTotals[now.getMonth()] || 0;
-    var monthUsed = 0;
+    var monthTxn = 0, monthRepaid = 0;
     if (now.getFullYear() === +year) {
       d.txns.forEach(function (t) {
-        if (t.type === 'expense' && t.date.slice(0, 7) === curYm && inM(t)) monthUsed = r2(monthUsed + t.amount);
+        if (t.type === 'expense' && t.date.slice(0, 7) === curYm && inM(t)) monthTxn = r2(monthTxn + t.amount);
       });
+      var curMo = rep.months[now.getMonth()];
+      if (curMo) monthRepaid = curMo.paidTotal;
     }
+    var monthUsed = r2(monthTxn + monthRepaid);
     var annual = grid.annual;
-    var byCat = grid.rows.map(function (r) {
+    var byCat = grid.rows.filter(function (r) { return r.id !== REPAY_ROW_ID; }).map(function (r) {
       var spent = 0;
       d.txns.forEach(function (t) {
         if (t.type === 'expense' && t.cat === r.id && inRange(t.date, from, to) && inM(t)) spent = r2(spent + t.amount);
@@ -720,6 +975,10 @@
       return { id: r.id, name: r.name, budget: r.total, spent: spent,
         pct: r.total > 0 ? Math.round(spent / r.total * 1000) / 10 : 0, color: colorOf(d, 'expense', r.id) };
     }).filter(function (x) { return x.budget > 0 || x.spent > 0; });
+    if (rep.annual > 0) {
+      byCat.push({ id: REPAY_ROW_ID, name: '还款', budget: rep.annual, spent: rep.paidAnnual,
+        pct: Math.round(rep.paidAnnual / rep.annual * 1000) / 10, color: colorOf(d, 'expense', REPAY_ROW_ID) });
+    }
     byCat.sort(function (a, b) { return b.spent - a.spent; });
     return {
       year: year, memberId: memberId || '',
@@ -728,7 +987,9 @@
       remain: r2(annual - used),
       monthly: monthly, monthUsed: monthUsed, curYm: curYm,
       monthPct: monthly > 0 ? Math.round(monthUsed / monthly * 1000) / 10 : 0,
-      byCat: byCat
+      byCat: byCat,
+      txnUsed: txnUsed, repayAnnual: rep.annual, repayPaid: rep.paidAnnual,
+      repayMonthly: (rep.months[now.getMonth()] || {}).total || 0, repayMonthPaid: monthRepaid
     };
   }
 
@@ -864,10 +1125,15 @@
     memberName: memberName, renameMember: renameMember,
     allCats: allCats, catName: catName, colorOf: colorOf, accountName: accountName,
     addCat: addCat, updateCat: updateCat, delCat: delCat, addCustomCat: addCustomCat, delCustomCat: delCustomCat,
-    MODES: MODES, itemPlan: itemPlan, planItems: planItems, memberPlan: memberPlan, budgetPlan: budgetPlan,
+    MODES: MODES, REPAY_ROW_ID: REPAY_ROW_ID, itemPlan: itemPlan, planItems: planItems, memberPlan: memberPlan, budgetPlan: budgetPlan,
     addBudgetItem: addBudgetItem, updateBudgetItem: updateBudgetItem, delBudgetItem: delBudgetItem,
     getBudget: getBudget, setBudget: setBudget, budgetGrid: budgetGrid, budgetMerge: budgetMerge,
     copyPrevYear: copyPrevYear, clearMemberYear: clearMemberYear,
+    clampDay: clampDay, daysInMonth: daysInMonth, dueDayOf: dueDayOf,
+    normRepayment: normRepayment, repaymentList: repaymentList,
+    addRepayment: addRepayment, updateRepayment: updateRepayment, delRepayment: delRepayment,
+    setRepaid: setRepaid, toggleRepaid: toggleRepaid,
+    repaymentPlan: repaymentPlan, repaymentUpcoming: repaymentUpcoming,
     addTxn: addTxn, updateTxn: updateTxn, delTxn: delTxn,
     addAccount: addAccount, delAccount: delAccount,
     sum: sum, yearSum: yearSum, monthSum: monthSum, catRank: catRank, monthlyTrend: monthlyTrend,
