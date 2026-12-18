@@ -1949,8 +1949,16 @@ select option{background:var(--card);color:var(--txt);font-weight:500}
 select optgroup{color:var(--muted);font-weight:700}
 
 /* ===== v53 家庭账本：成员 × 月份 × 分类预算表（全令牌化，禁 color-mix） ===== */
-.ff-btabs{display:flex;gap:5px;flex-wrap:wrap}
-.ff-btab{border:var(--border-w) solid var(--line);background:var(--bg-soft);color:var(--muted);border-radius:var(--btn-radius);padding:6px 13px;font-size:12px;font-weight:700;cursor:pointer;transition:.15s;white-space:nowrap}
+.ff-btabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ff-btab-wrap{display:inline-flex;align-items:center;gap:2px}
+.ff-btab-edit{display:inline-flex;align-items:center;justify-content:center;width:26px;height:30px;padding:0;border:var(--border-w) solid var(--line);background:var(--bg-soft);color:var(--muted);border-radius:var(--btn-radius);cursor:pointer;transition:.15s;flex:none}
+.ff-btab-edit:hover{color:var(--brand);border-color:var(--brand);background:var(--pink-tint)}
+.ff-btab-edit.on{color:var(--brand);border-color:var(--brand);background:var(--pink-tint)}
+.ff-btab-edit svg{display:block;pointer-events:none}
+.ff-rename-modal{width:min(380px,100%)}
+.ff-rename-modal .ff-field{margin-bottom:9px}
+.ff-rename-modal .ff-hint{margin-bottom:14px}
+.ff-btab{border:var(--border-w) solid var(--line);background:var(--bg-soft);color:var(--muted);border-radius:var(--btn-radius);padding:6px 13px;min-height:30px;font-size:12px;font-weight:700;cursor:pointer;transition:.15s;white-space:nowrap}
 .ff-btab:hover{color:var(--brand);border-color:var(--brand)}
 .ff-btab.on{background:var(--brand);border-color:var(--brand);color:var(--card);font-weight:800}
 .ff-btab-all{border-style:dashed}
