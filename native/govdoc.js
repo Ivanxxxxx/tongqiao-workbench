@@ -76,7 +76,7 @@
             '<div class="gdv-drop" id="gdvDrop">' +
               '<div class="gdv-drop-ico">＋</div>' +
               '<div class="gdv-drop-txt">把文件拖到这里，或 <span>点击上传</span></div>' +
-              '<div class="gdv-drop-sub">可一次选多个 · docx / pdf / txt / md · 单个≤8MB · 内容只存本机</div>' +
+              '<div class="gdv-drop-sub">可一次选多个 · docx / pdf / txt / md · 单个≤8MB · 内容自动云同步</div>' +
               '<input type="file" id="gdFiles" multiple accept=".doc,.docx,.pdf,.txt,.md,.markdown,.csv,.json" hidden />' +
             '</div>' +
             '<div class="gd-picked gdv-files" id="gdPicked"></div>' +
