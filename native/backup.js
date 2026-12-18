@@ -20,7 +20,8 @@
       'modules/seating/assets/html2canvas.esm-C4tBoHcR.js', 'modules/seating/assets/jspdf.es.min-D185cygR.js'],
     pdf: ['native/pdf.js',
       'vendor/pdf/pdf.min.js', 'vendor/pdf/pdf.worker.min.js', 'vendor/pdf/jspdf.umd.min.js',
-      'vendor/pdf/docx.umd.js', 'vendor/pdf/mammoth.browser.min.js', 'vendor/pdf/pptxgen.bundle.js', 'vendor/pdf/html2canvas.min.js']
+      'vendor/pdf/docx.umd.js', 'vendor/pdf/mammoth.browser.min.js', 'vendor/pdf/pptxgen.bundle.js', 'vendor/pdf/html2canvas.min.js'],
+    famfin: ['native/famfin-core.js', 'native/famfin.js']
   };
   var DATA = {
     config: [
@@ -33,6 +34,9 @@
     ],
     seating: [
       { label: '宴席排座方案', key: 'banquet-seating-project-v1', file: '宴席排座方案.json' }
+    ],
+    famfin: [
+      { label: '家庭账本数据（账户/流水/预算/周期）', key: 'tq_famfin_v1', file: '家庭账本数据.json' }
     ]
   };
   var ITEMS = [
@@ -41,6 +45,7 @@
     { id: 'overtime', name: '加班统计', desc: '程序 + 加班记录与设置', on: true },
     { id: 'seating', name: '宴席排座', desc: '程序 + 排座方案', on: true },
     { id: 'pdf', name: '格式转换工具', desc: 'PDF ⇄ Word / PPT / 图片 的全部程序', on: true },
+    { id: 'famfin', name: '家庭账本', desc: '程序 + 账户/流水/预算/周期数据', on: true },
     { id: 'cloud', name: '云端数据快照', desc: '云数据库当前的三份数据（需在云端域名）', on: false }
   ];
   var root = null, ctx = null, busy = false;
@@ -63,7 +68,7 @@
       '<div class="bk-card"><div class="ot-head"><h3>选择要备份的内容</h3><span class="ot-sub">默认全选，云端快照按需勾选</span></div>' +
       '<div class="bk-list">' + ITEMS.map(function (it, i) {
         return '<label class="bk-item"><input type="checkbox" data-bk="' + it.id + '"' + (it.on ? ' checked' : '') + '>' +
-          '<span class="bk-ico">' + ['主', '配', '加', '席', '转', '云'][i] + '</span>' +
+          '<span class="bk-ico">' + ['主', '配', '加', '席', '转', '账', '云'][i] + '</span>' +
           '<span class="bk-body"><b>' + it.name + '</b><i>' + it.desc + '</i></span></label>';
       }).join('') + '</div>' +
       '<div class="ot-actions"><button class="ot-btn primary" id="bkGo">生成备份包</button><span class="bk-tip" id="bkTip"></span></div>' +
