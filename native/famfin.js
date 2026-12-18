@@ -1,5 +1,6 @@
-/* 统侨科工作台 · 家庭账本 UI v55
+/* 统侨科工作台 · 家庭账本 UI v56
  * 家庭年度预算 + 日常记账二合一。5 个视图：总览 / 明细 / 预算 / 报表 / 设置。
+ * v56：账本数据（预算/流水/账户/分类）接入云端同步，换电脑/换浏览器自动恢复；设置页显示同步状态。
  * v55：预算编制重做为「按事项规划」：单次某月 / 每月固定 / 多个月份 / 按月自填 四种发生方式，
  *      不再强制每月每类都填；预算页按月列出当月要花的钱，两人各自一份并合并看全年盘子。
  * v54：预算页可直接点击铅笔 / 双击页签修改成员名称（全站联动）。
@@ -978,6 +979,7 @@
 
   // ================= 设置 =================
   function renderSetting(host) {
+    var cloudReady = !!(window.TQCloud && window.TQCloud.enabled && window.TQCloud.enabled());
     host.innerHTML =
       '<section class="ff-card" id="ffMemberCard"><div class="ff-card-h"><h3>家庭成员</h3><span class="ff-mini">预算与记账按成员分开，合并看全家</span></div>' +
         '<div class="ff-mem-row">' + d.members.map(function (m) {
@@ -1025,11 +1027,15 @@
         '</div>' +
         '<div class="ff-rec-foot"><button class="ot-btn ghost" id="ffMatRec">把本年周期账生成到明细</button></div>' +
       '</section>' +
-      '<section class="ff-card"><div class="ff-card-h"><h3>数据管理</h3></div>' +
+      '<section class="ff-card" id="ffDataCard"><div class="ff-card-h"><h3>数据管理</h3>' +
+        '<span class="ff-mini ' + (cloudReady ? 'ff-cloud-on' : '') + '" id="ffCloudState">' + (cloudReady ? '云端同步：已开启' : '云端同步：本机模式') + '</span></div>' +
         '<div class="ff-data-actions"><button class="ot-btn ghost" id="ffExport">导出 CSV</button>' +
           '<label class="ot-btn ghost ff-import-label">导入 CSV<input type="file" id="ffImport" accept=".csv,text/csv" hidden /></label>' +
           '<button class="ot-btn danger" id="ffClearData">清空全部数据</button></div>' +
-        '<div class="ff-hint ff-data-note">数据只存在本机浏览器，随「网站备份」一起打包。导出的 CSV 可用 Excel 打开。</div>' +
+        '<div class="ff-hint ff-data-note" id="ffCloudNote">' + (cloudReady
+          ? '已开启云端同步：预算与记账改动会自动上传云端，换电脑或换浏览器用同一云端链接打开会自动恢复；本机也保留一份，并随「网站备份」一起打包。'
+          : '当前保存在本机浏览器；用云端链接打开时会自动同步到云端，换电脑即可恢复。也可随「网站备份」一起打包。') +
+        '导出的 CSV 可用 Excel 打开。</div>' +
       '</section>';
     bindSetting(host);
   }
