@@ -224,11 +224,171 @@
       return true;
     }).catch(function () { return false; });
   }
+  // 家庭账本数据（预算/流水/账户/分类）：云同步 slot = 'famfin'
+  var FAMFIN_KEY = 'tq_famfin_v1';
+  var famfinLastSyncSig = '';   // 最近一次与云端一致的本地快照；本地改动后置空表示“待上云”
+  var famfinPushTimer = null;
+  var famfinFocusAt = 0;
+  function famfinSignature() { try { return localStorage.getItem(FAMFIN_KEY) || ''; } catch (e) { return ''; } }
+  function pushFamfin() {
+    if (!cloudOn()) return;
+    clearTimeout(famfinPushTimer); famfinPushTimer = null;
+    var raw = famfinSignature();
+    if (!raw) return;
+    var data; try { data = JSON.parse(raw); } catch (e) { return; }
+    if (!data || typeof data !== 'object') return;
+    var ts = Date.now();
+    TQCloud.set('famfin', data, ts).then(function (ok) {
+      if (!ok) return;
+      setStamp('famfin', ts);
+      if (famfinSignature() === raw) famfinLastSyncSig = raw;
+    });
+  }
+  function scheduleFamfinPush() {
+    if (!cloudOn()) return;
+    clearTimeout(famfinPushTimer);
+    famfinPushTimer = setTimeout(pushFamfin, 350);
+  }
+  function pullFamfin() {
+    if (!cloudOn()) return Promise.resolve(false);
+    return TQCloud.get('famfin').then(function (r) {
+      if (!r || !r.data || typeof r.data !== 'object') return false;
+      var localRaw = famfinSignature();
+      // 本机有尚未上云的改动 → 以本机为准，别把新改动冲掉
+      if (localRaw && localRaw !== famfinLastSyncSig) { scheduleFamfinPush(); return false; }
+      // 本机没有账本数据（换了电脑/浏览器或清了缓存）→ 无条件用云端恢复，不看时间戳
+      if (!localRaw) {
+        var s0 = JSON.stringify(r.data);
+        try { localStorage.setItem(FAMFIN_KEY, s0); } catch (e) { return false; }
+        setStamp('famfin', r.ts);
+        famfinLastSyncSig = s0;
+        return true;
+      }
+      // 云端有更新 → 覆盖本机
+      if (r.ts <= localStamp('famfin')) return false;
+      var s1 = JSON.stringify(r.data);
+      try { localStorage.setItem(FAMFIN_KEY, s1); } catch (e) { return false; }
+      setStamp('famfin', r.ts);
+      famfinLastSyncSig = s1;
+      return true;
+    }).catch(function () { return false; });
+  }
+  // 其余个人数据：AI 对话 / 公文上传材料 / 自定义提示词 / 加班设置 / 排座素材等，逐 key 上云（slot = 'kv:' + key）
+  var KV_EXACT = [
+    'tq_ai_history', 'tq_prompts_custom', 'tq_promptlib_picked',
+    'tq_gov_uploads', 'tq_gov_picked', 'tq_current_user',
+    'tq_settings_%E5%BE%90%E6%A2%A6%E5%8D%8E',
+    'banquet-my-assets-v1', 'banquet-panel-collapsed'
+  ];
+  var KV_PREFIX = ['tq_settings_'];
+  var KV_SKIP = ['tq_ms_token', 'tq_ms_models_cache']; // 令牌与模型缓存只留本机，不上云
+  var kvSynced = {};   // key -> 最近一次与云端一致的原始字符串
+  var kvBusy = {};
+  function kvRaw(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+  function kvSlot(key) { return 'kv:' + key; }
+  function kvKeys() {
+    var list = KV_EXACT.slice();
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (!k || list.indexOf(k) >= 0 || KV_SKIP.indexOf(k) >= 0) continue;
+        for (var j = 0; j < KV_PREFIX.length; j++) {
+          if (k.indexOf(KV_PREFIX[j]) === 0) { list.push(k); break; }
+        }
+      }
+    } catch (e) {}
+    return list;
+  }
+  function kvPush(key) {
+    if (!cloudOn() || kvBusy[key]) return Promise.resolve(false);
+    var raw = kvRaw(key);
+    if (raw == null) return Promise.resolve(false);
+    kvBusy[key] = true;
+    var ts = Date.now();
+    return TQCloud.set(kvSlot(key), raw, ts).then(function (ok) {
+      kvBusy[key] = false;
+      if (!ok) return false;
+      setStamp(kvSlot(key), ts);
+      if (kvRaw(key) === raw) kvSynced[key] = raw;
+      return true;
+    }).catch(function () { kvBusy[key] = false; return false; });
+  }
+  function kvPull(key) {
+    if (!cloudOn()) return Promise.resolve(false);
+    return TQCloud.get(kvSlot(key)).then(function (r) {
+      if (!r || typeof r.data !== 'string') return false;
+      var localRaw = kvRaw(key);
+      var synced = kvSynced[key] === undefined ? null : kvSynced[key];
+      // 本机有尚未上云的改动（含本次打开后新生成的）→ 以本机为准
+      if (localRaw != null && localRaw !== synced) { kvPush(key); return false; }
+      // 本机没有这份数据（换了电脑/清缓存）→ 无条件用云端恢复，不看时间戳
+      if (localRaw == null) {
+        try { localStorage.setItem(key, r.data); } catch (e) { return false; }
+        setStamp(kvSlot(key), r.ts); kvSynced[key] = r.data;
+        return true;
+      }
+      if (r.ts <= localStamp(kvSlot(key))) return false;
+      try { localStorage.setItem(key, r.data); } catch (e) { return false; }
+      setStamp(kvSlot(key), r.ts); kvSynced[key] = r.data;
+      return true;
+    }).catch(function () { return false; });
+  }
+  function pullKvAll() {
+    if (!cloudOn()) return Promise.resolve(false);
+    return Promise.all(kvKeys().map(function (k) { return kvPull(k).catch(function () { return false; }); }))
+      .then(function (arr) { return arr.some(Boolean); });
+  }
+  function kvPoll() {
+    if (!cloudOn()) return;
+    kvKeys().forEach(function (key) {
+      var raw = kvRaw(key);
+      if (raw == null) return;
+      var synced = kvSynced[key];
+      if (synced === undefined) {
+        kvSynced[key] = raw;
+        if (!localStamp(kvSlot(key))) kvPush(key);
+        return;
+      }
+      if (raw !== synced && !kvBusy[key]) kvPush(key);
+    });
+  }
+  function reloadAfterRemote(ot, fam, kv) {
+    if (ot) reloadNative('overtime');
+    if (fam) reloadNative('famfin');
+    if (ot || kv) {
+      if (currentFrame && currentFrame.getAttribute('data-id') === 'seating') {
+        currentFrame.src = currentFrame.src.split('&sync=')[0] + '&sync=' + Date.now();
+      }
+    }
+    if (kv) {
+      reloadNative('ai'); reloadNative('govdoc'); reloadNative('overtime');
+    }
+  }
+  function pullFamfinOnFocus() {
+    if (!cloudOn()) return;
+    var now = Date.now();
+    if (now - famfinFocusAt < 3000) return;
+    famfinFocusAt = now;
+    Promise.all([pullFamfin(), pullKvAll()]).then(function (arr) {
+      var fam = arr[0], kv = arr[1];
+      if (!fam && !kv) return;
+      reloadAfterRemote(false, fam, kv);
+      toast(fam && !kv ? '已从云端同步家庭账本数据' : '已从云端同步最新数据');
+    }).catch(function () {});
+  }
+
   // 判断一段加班 JSON 是否"有真实记录"
   function otHasData(raw) { try { var a = JSON.parse(raw); return Array.isArray(a) && a.length > 0; } catch (e) { return false; } }
   function watchLocal() {
     otLastSig = otSignature();
     seatLastSig = seatSignature();
+    famfinLastSyncSig = famfinSignature();
+    kvKeys().forEach(function (k) { var r = kvRaw(k); if (r != null) kvSynced[k] = r; });
+    // 家庭账本每次 save() 都会回调这里（见 native/famfin.js）
+    window.__TQ_FAMFIN_CHANGED__ = function () {
+      famfinLastSyncSig = '';
+      scheduleFamfinPush();
+    };
     // 同源 iframe 写入 localStorage 会触发 storage 事件
     window.addEventListener('storage', function (e) {
       if (e.key === OT_KEY && e.newValue !== otLastSig) {
@@ -238,7 +398,20 @@
         if (otHasData(e.newValue || '[]')) pushOvertime();
       }
       if (e.key === SEAT_KEY && e.newValue !== seatLastSig) { seatLastSig = e.newValue || ''; pushSeating(); }
+      if (e.key === FAMFIN_KEY) { famfinLastSyncSig = ''; scheduleFamfinPush(); }
+      if (e.key && e.newValue != null && kvKeys().indexOf(e.key) >= 0) { kvSynced[e.key] = ''; kvPush(e.key); }
     });
+    // 切回页面/标签时拉一次云端，避免两台电脑同时开着时看到旧数据
+    window.addEventListener('focus', pullFamfinOnFocus);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) pullFamfinOnFocus(); });
+    window.addEventListener('pagehide', function () {
+      if (famfinPushTimer) pushFamfin();
+      kvKeys().forEach(function (k) {
+        var r = kvRaw(k);
+        if (r != null && r !== kvSynced[k] && !kvBusy[k]) kvPush(k);
+      });
+    });
+    setInterval(kvPoll, 1000);
     // 兜底轮询：覆盖 storage 事件某些浏览器差异
     setInterval(function () {
       var s = otSignature();
@@ -253,23 +426,36 @@
     pullCfg().then(function (cfgChanged) {
       return pullOvertime().then(function (otChanged) {
         return pullSeating().then(function (seatChanged) {
-          return { changed: cfgChanged || otChanged || seatChanged, ot: otChanged || seatChanged, cfg: cfgChanged };
+          return pullFamfin().then(function (famChanged) {
+            return pullKvAll().then(function (kvChanged) {
+              return { changed: cfgChanged || otChanged || seatChanged || famChanged || kvChanged, ot: otChanged || seatChanged, cfg: cfgChanged, fam: famChanged, kv: kvChanged };
+            });
+          });
         });
       });
     }).then(function (res) {
       if (res.changed) {
         applyTheme(); route(currentRoute);   // 云端更新后留在当前页，别把人踢回首页
         // 若工具已打开，重载对应视图让模块读到云端最新数据
-        if (currentFrame && res.ot && currentFrame.getAttribute('data-id') === 'seating') {
-          currentFrame.src = currentFrame.src.split('&sync=')[0] + '&sync=' + Date.now();
+        if (res.ot || res.kv) {
+          if (currentFrame && currentFrame.getAttribute('data-id') === 'seating') {
+            currentFrame.src = currentFrame.src.split('&sync=')[0] + '&sync=' + Date.now();
+          }
         }
         if (res.ot) reloadNative('overtime');
-        toast('已从云端同步最新数据');
+        if (res.fam) reloadNative('famfin');
+        if (res.kv) { reloadNative('ai'); reloadNative('govdoc'); reloadNative('overtime'); }
+        toast(res.fam && !res.cfg && !res.ot && !res.kv ? '已从云端同步家庭账本数据' : '已从云端同步最新数据');
       }
       // 首次使用：本地已有数据但云端为空 → 上传建立副本
       if (!localStamp('cfg')) { var ts = Date.now(); TQCloud.set('cfg', cfg, ts).then(function (o) { if (o) setStamp('cfg', ts); }); }
       if (!localStamp('overtime') && JSON.parse(otSignature() || '[]').length) pushOvertime();
       if (!localStamp('seating') && seatSignature()) pushSeating();
+      if (!localStamp('famfin') && famfinSignature()) pushFamfin();
+      // 其他个人数据：本机已有但云端还没有 → 逐个上传建立副本
+      kvKeys().forEach(function (k) {
+        if (!localStamp(kvSlot(k))) { var rv = kvRaw(k); if (rv != null) kvPush(k); }
+      });
     }).catch(function () {});
   }
 
@@ -408,7 +594,7 @@
   function loadScript(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=55';
+      s.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + 'v=56';
       s.onload = function () { res(); }; s.onerror = function () { rej(new Error('加载失败：' + src)); };
       document.head.appendChild(s);
     });
@@ -1360,7 +1546,7 @@
     var html = '<div class="hero"><div class="hero-left">' +
       '<div class="hero-avatar">工</div>' +
       '<div class="hero-text"><div class="hero-eyebrow">内置工具</div>' +
-      '<h2>工具箱</h2><p>工作台自带功能，点开直接在工作台里用，数据都留在本机</p></div></div>' +
+      '<h2>工具箱</h2><p>工作台自带功能，点开直接在工作台里用，数据自动云同步</p></div></div>' +
       '<div class="hero-stamp">' + shown.length + ' 个工具</div></div>';
     html += '<div class="quick-tools">';
     shown.forEach(function (t, i) {
@@ -1638,7 +1824,7 @@
     var list = cfg.contacts || [];
     var html = '<div class="hero"><div class="hero-left"><div class="hero-avatar">讯</div>' +
       '<div class="hero-text"><div class="hero-eyebrow">通讯录</div><h2>常用联系人</h2>' +
-      '<p>常联系的人记在这里，点电话可直接拨打。只存本机，不上传</p></div></div>' +
+      '<p>常联系的人记在这里，点电话可直接拨打。自动云同步，换电脑也还在</p></div></div>' +
       '<div class="hero-stamp">' + list.length + ' 位联系人</div></div>';
 
     html += '<div class="contact-box"><div class="contact-bar">' +
@@ -1682,7 +1868,7 @@
       var p = idx != null ? cfg.contacts[idx] : null;
       var mask = $('#drawerMask'), d = $('#drawer');
       mask.hidden = false;
-      d.innerHTML = '<button class="drawer-close" id="dClose">✕</button><h2>' + (p ? '编辑联系人' : '新增联系人') + '</h2><p class="dsub">信息只存这台设备</p>' +
+      d.innerHTML = '<button class="drawer-close" id="dClose">✕</button><h2>' + (p ? '编辑联系人' : '新增联系人') + '</h2><p class="dsub">信息自动云同步</p>' +
         '<div class="field"><label>姓名 *</label><input type="text" id="cName" value="' + esc(p ? p.name : '') + '"></div>' +
         '<div class="field"><label>单位 / 科室</label><input type="text" id="cOrg" value="' + esc(p ? p.org : '') + '" placeholder="如：党群工作部 统侨科"></div>' +
         '<div class="field"><label>电话</label><input type="text" id="cPhone" value="' + esc(p ? p.phone : '') + '" placeholder="手机或办公电话"></div>' +
@@ -1715,7 +1901,7 @@
           '<input type="checkbox" ' + (t.done ? 'checked' : '') + '><span class="txt">' + esc(t.text) + '</span>' +
           '<button class="x" title="删除">✕</button></div>';
       }).join('');
-      c.innerHTML = '<div class="hero"><h2>待办清单</h2><p>想到什么随手记，勾掉就归档。只存在这台设备上。</p></div>' +
+      c.innerHTML = '<div class="hero"><h2>待办清单</h2><p>想到什么随手记，勾掉就归档。自动保存并云同步。</p></div>' +
         '<div class="widgets"><div class="widget"><h3>✓ 我的待办</h3>' + (items || '<div style="color:var(--soft);font-size:13px">还没有待办，下面添加一条</div>') +
         '<div class="inline-add"><input id="todoInput" placeholder="输入待办事项，回车添加"><button id="todoAdd">添加</button></div></div></div>';
       $$('.todo-item', c).forEach(function (row) {
@@ -1746,7 +1932,7 @@
         cfg.links.push({ name: n, url: u }); save(); renderWidget('links'); toast('已添加');
       };
     } else if (view === 'note') {
-      c.innerHTML = '<div class="hero"><h2>便签</h2><p>随手写，自动保存，只留在这台设备。</p></div>' +
+      c.innerHTML = '<div class="hero"><h2>便签</h2><p>随手写，自动保存并云同步。</p></div>' +
         '<div class="widgets"><div class="widget" style="grid-column:1/-1"><h3>✎ 我的便签 <span class="note-save" id="noteSave"></span></h3>' +
         '<textarea class="note-area" id="noteArea" placeholder="在这里写点什么...">' + esc(cfg.note || '') + '</textarea></div></div>';
       var area = $('#noteArea');
@@ -1785,7 +1971,7 @@
   function openDrawer(tab) {
     var mask = $('#drawerMask'), d = $('#drawer');
     mask.hidden = false;
-    d.innerHTML = '<button class="drawer-close" id="dClose">✕</button><h2>自定义工作台</h2><p class="dsub">所有改动只存在这台设备，刷新不丢</p>' +
+    d.innerHTML = '<button class="drawer-close" id="dClose">✕</button><h2>自定义工作台</h2><p class="dsub">所有改动自动保存并云同步，换电脑也能恢复</p>' +
       '<div class="seg" style="margin-bottom:20px">' +
       '<button data-tab="basic">基本</button><button data-tab="layout">布局</button><button data-tab="theme">外观</button><button data-tab="tools">工具</button><button data-tab="data">数据</button></div>' +
       '<div id="dBody"></div>';
@@ -1826,7 +2012,7 @@
           '<div class="ce-ctrl"><span class="ce-ord"><button data-up="' + i + '"' + (i === 0 ? ' disabled' : '') + '>↑</button><button data-down="' + i + '"' + (i === lay.order.length - 1 ? ' disabled' : '') + '>↓</button></span>' +
           '<span class="ce-size">' + sizes + '</span></div></div>';
       }).join('');
-      b.innerHTML = '<div class="hint" style="margin-bottom:14px">调整首页卡片的<b>上下顺序</b>与<b>宽度</b>；勾选「隐藏」后该卡不在首页显示。设置只存这台设备，改完回到首页即可看到。</div>' +
+      b.innerHTML = '<div class="hint" style="margin-bottom:14px">调整首页卡片的<b>上下顺序</b>与<b>宽度</b>；勾选「隐藏」后该卡不在首页显示。设置会自动云同步，改完回到首页即可看到。</div>' +
         '<div class="card-edit-list">' + rows + '</div>' +
         '<button class="btn ghost" id="cardReset" style="width:100%;margin-top:16px">恢复默认布局</button>';
       function moveCard(idx, dir) {
@@ -1941,7 +2127,9 @@
       };
     } else if (tab === 'data') {
       // v10：整站备份取代零散的导出/导入；代码 + 数据 + 云端快照一次打包
-      b.innerHTML = '<div id="backupHost"></div>';
+      b.innerHTML = '<div class="hint" id="tqCloudSyncTip" style="margin-bottom:12px">' +
+        (cloudOn() ? '云端同步已开启：工作台所有个人数据自动上云，换电脑打开同一链接自动恢复。' : '当前未连接云端：用云端链接打开后会自动开启同步，本机数据会首次上传到云端。') +
+        '</div><div id="backupHost"></div>';
       if (window.TQBackup) {
         window.TQBackup.render($('#backupHost'), {
           toast: toast,
