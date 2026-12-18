@@ -2188,3 +2188,7 @@ input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-
   .ff-mt .ff-mshare{width:auto;min-width:0}
   .ff-mshare-bar{width:24px;margin-right:4px}
 }
+
+/* ===== v56 家庭账本：云端同步状态标识 ===== */
+.ff-cloud-on{color:var(--ok)!important;font-weight:700}
+#ffDataCard .ff-data-note{line-height:1.75}
