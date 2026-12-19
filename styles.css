@@ -2492,3 +2492,41 @@ input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-
   .ff-plan-repay-wrap .ff-rp-sec{padding:10px 11px}
   .ff-rp-board-empty{gap:10px}
 }
+
+/* ===== v62 家庭账本：预算归预算 / 计划独立一页（还款计划 + 开销计划）/ 新增预算项可选是否还款 ===== */
+/* 弹窗顶部「开销预算 | 还款」类型切换 */
+.ff-kind-switch{display:flex;gap:6px;background:var(--bg-soft);border:var(--border-w) solid var(--line);border-radius:var(--radius-s);padding:4px;margin-bottom:12px}
+.ff-kind-tab{flex:1;min-width:0;border:var(--border-w) solid transparent;background:transparent;color:var(--muted);font:inherit;font-size:12px;font-weight:700;padding:8px 10px;border-radius:var(--radius-xs);cursor:pointer;line-height:1.35}
+.ff-kind-tab.on{background:var(--card);color:var(--brand-d);border-color:var(--brand)}
+/* 计划页：页头说明 */
+.ff-plan-intro{padding:2px 2px 12px}
+.ff-plan-intro h3{font-size:18px;font-weight:800;color:var(--txt);margin:0 0 4px}
+.ff-plan-intro p{font-size:12px;color:var(--muted);line-height:1.55;margin:0}
+.ff-rp-plan-card .ff-rp-plan-h h3{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ff-rp-plan-card .ff-plan-sec-h{margin:14px 0 8px}
+.ff-rp-plan-card .ff-rp-grid{margin-top:0}
+/* 计划页 · 开销计划：12 个月摊开 */
+.ff-sp-months{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.ff-sp-month{background:var(--bg-soft);border:var(--border-w) solid var(--line);border-radius:var(--radius-xs);padding:10px 12px;display:flex;flex-direction:column;gap:7px;min-width:0}
+.ff-sp-month.has{background:var(--card)}
+.ff-sp-mh{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.ff-sp-no{font-size:12.5px;font-weight:800;color:var(--txt);white-space:nowrap}
+.ff-sp-mh b{font-size:14px;font-weight:800;color:var(--txt);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ff-sp-month:not(.has) .ff-sp-mh b{color:var(--soft);font-weight:700}
+.ff-sp-items{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
+.ff-sp-item{display:inline-flex;align-items:baseline;gap:5px;max-width:100%;background:var(--card);border:var(--border-w) solid var(--line);border-radius:999px;padding:2px 9px;min-width:0}
+.ff-sp-month:not(.has) .ff-sp-item{background:transparent}
+.ff-sp-item b{font-size:11px;font-weight:700;color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px}
+.ff-sp-item i{font-style:normal;font-size:11px;font-weight:800;color:var(--brand-d);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ff-sp-none{font-size:11px;color:var(--soft);line-height:1.4}
+@media (max-width:900px){
+  .ff-sp-months{grid-template-columns:1fr 1fr}
+}
+@media (max-width:640px){
+  .ff-sp-months{grid-template-columns:1fr;gap:8px}
+  .ff-kind-tab{font-size:11px;padding:7px 6px}
+  .ff-plan-intro h3{font-size:16px}
+}
+
+/* v62 预算页月度还款行：只读状态标签（标记已还在总览 / 计划页） */
+.ff-rp-mstate{cursor:default;pointer-events:none;user-select:none}
