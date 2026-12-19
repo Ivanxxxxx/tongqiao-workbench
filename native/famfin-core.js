@@ -1,4 +1,4 @@
-/* 统侨科工作台 · 家庭账本核心逻辑 v59
+/* 统侨科工作台 · 家庭账本核心逻辑 v60
  * 纯数据层：成员 / 分类 / 账户 / 流水 / 年度预算计划项 / 还款提醒 / 周期记账 / 统计 / CSV。
  * 不依赖 DOM，可被 Node 直接 require 做单测；浏览器挂到 window.TQFamFinCore。
  * 日期统一 YYYY-MM-DD；金额以元为单位的数字，展示层再格式化。
@@ -1158,7 +1158,7 @@
     clampDay: clampDay, daysInMonth: daysInMonth, dueDayOf: dueDayOf,
     normRepayment: normRepayment, repaymentList: repaymentList,
     addRepayment: addRepayment, updateRepayment: updateRepayment, delRepayment: delRepayment,
-    setRepaid: setRepaid, toggleRepaid: toggleRepaid,
+    setRepaid: setRepaid, toggleRepaid: toggleRepaid, repayMonthAmount: repayMonthAmount,
     repaymentPlan: repaymentPlan, repaymentUpcoming: repaymentUpcoming,
     addTxn: addTxn, updateTxn: updateTxn, delTxn: delTxn,
     addAccount: addAccount, delAccount: delAccount,
