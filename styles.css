@@ -2450,3 +2450,45 @@ input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-
   .ff-rp-item.ff-rp-multi .ff-rp-amt{grid-column:2/-1;grid-row:2}
   .ff-rp-item.ff-rp-multi .ff-rp-daybadge{grid-row:1/span 2}
 }
+
+/* ===== v61 家庭账本：信息架构重构 + 视觉重设计（像素君，全令牌化 WCAG AA） ===== */
+/* —— 总览：还款提醒中心 —— */
+.ff-rp-board{background:linear-gradient(155deg,var(--card-2) 0%,var(--card) 62%);border-color:var(--brand)}
+.ff-rp-board-h{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:2px 2px 13px;margin-bottom:13px;border-bottom:var(--border-w) solid var(--line)}
+.ff-rp-board-t{display:flex;align-items:center;gap:11px;min-width:0;flex:1}
+.ff-rp-board-ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:var(--radius-xs);background:var(--brand-tint,var(--pink-tint));color:var(--brand-d);border:var(--border-w) solid var(--brand)}
+.ff-rp-board-t h3{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:15px;font-weight:800;color:var(--txt);margin:0 0 3px}
+.ff-rp-board-t p{font-size:11.5px;color:var(--muted);line-height:1.5;margin:0;overflow-wrap:anywhere}
+.ff-rp-board .ff-rp-chip{font-size:10px;font-weight:800;color:var(--brand-d);background:var(--brand-tint,var(--pink-tint));border:var(--border-w) solid var(--brand);border-radius:999px;padding:1px 8px;white-space:nowrap}
+/* 本月应还：焦点条做成主轴，金额更醒目 */
+.ff-rp-board .ff-rp-now{margin-bottom:11px;border-radius:var(--radius-s)}
+.ff-rp-board .ff-rp-now.has{background:var(--brand-tint,var(--pink-tint));border-color:var(--brand)}
+/* 下一笔到期：卡片化，弱化到"信息条"，标记已还在总览完成 */
+.ff-rp-board .ff-rp-hero{background:var(--card);border-color:var(--line);margin-bottom:11px}
+/* 统计条：三等分，突出待还 */
+.ff-rp-board .ff-rp-stats{margin-bottom:11px}
+.ff-rp-board .ff-rp-toggle{border-radius:var(--radius-xs)}
+/* 空态：引导去计划页，不堆说明 */
+.ff-rp-board-empty{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:6px 2px 2px}
+.ff-rp-board-empty-t{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.ff-rp-board-empty-t b{font-size:13.5px;font-weight:800;color:var(--txt)}
+.ff-rp-board-empty-t span{font-size:11.5px;color:var(--muted);line-height:1.55;overflow-wrap:anywhere}
+/* —— 计划页：还款作为一笔固定支出融入编制清单 —— */
+.ff-plan-repay-wrap{margin-top:15px}
+.ff-plan-repay-wrap .ff-rp-sec{border:var(--border-w) solid var(--line);border-radius:var(--radius-s);background:var(--bg-soft);padding:12px 14px}
+.ff-plan-repay-wrap .ff-rp-sec .ff-plan-sec-h{margin-bottom:10px}
+.ff-plan-repay-wrap .ff-rp-sec .ff-plan-sec-t b{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.ff-plan-repay-wrap .ff-rp-sec .ff-rp-chip{font-size:10px;font-weight:800;color:var(--brand-d);background:var(--brand-tint,var(--pink-tint));border:var(--border-w) solid var(--brand);border-radius:999px;padding:1px 8px;white-space:nowrap}
+.ff-plan-repay-wrap .ff-rp-list{display:flex;flex-direction:column;gap:8px}
+.ff-plan-repay-wrap .ff-rp-list .ff-rp-item{background:var(--card);border:var(--border-w) solid var(--line)}
+.ff-rp-total-note{margin-top:10px;font-size:11.5px;color:var(--muted);line-height:1.55;overflow-wrap:anywhere}
+.ff-rp-total-note b{color:var(--txt);font-weight:800;font-variant-numeric:tabular-nums}
+/* 还款项行内金额条在编制区里收紧一点，避免和预算项节奏冲突 */
+.ff-plan-repay-wrap .ff-rp-mbar{margin-top:6px}
+@media (max-width:640px){
+  .ff-rp-board-h{gap:8px}
+  .ff-rp-board-ico{width:30px;height:30px}
+  .ff-rp-board-t h3{font-size:14px}
+  .ff-plan-repay-wrap .ff-rp-sec{padding:10px 11px}
+  .ff-rp-board-empty{gap:10px}
+}
