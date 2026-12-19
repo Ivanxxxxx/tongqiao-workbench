@@ -1,8 +1,10 @@
-/* 统侨科工作台 · 家庭账本核心逻辑 v57
+/* 统侨科工作台 · 家庭账本核心逻辑 v59
  * 纯数据层：成员 / 分类 / 账户 / 流水 / 年度预算计划项 / 还款提醒 / 周期记账 / 统计 / CSV。
  * 不依赖 DOM，可被 Node 直接 require 做单测；浏览器挂到 window.TQFamFinCore。
  * 日期统一 YYYY-MM-DD；金额以元为单位的数字，展示层再格式化。
- * v57 还款提醒：repayments = [{ id, name, member, day(1-31), mode(fixed|custom), amount, amounts, account, note, paid:{'YYYY-MM':true} }]
+ * v59 还款按年归属：repayments = [{ id, year, name, member, day(1-31), mode(fixed|custom), amount, amounts, account, note, paid:{'YYYY-MM':true} }]
+ *   每笔还款只属于 year 这一年（与预算 plans[year] 一致）；切到别的年份不显示、不计入。
+ *   老数据没有 year 的，norm 时自动归到当前预算年，不丢历史。
  *   每月还款日超过当月天数时按当月最后一天（如 31 日在小月按 30/28 日）；paid 按月记录已还。
  * v55 预算结构：budgets.plans[year] = 预算项数组，每项 = { id, member, cat, name, mode, ... }
  *   mode: once 单次某月 | monthly 起止月每月 | multi 多个月份各一次 | custom 分月不同金额
@@ -84,7 +86,7 @@
       txns: [],
       // 年度预算项：plans[year] = [预算项...]（成员 × 事项 × 发生月份）
       budgets: { year: nowYear(), plans: {} },
-      // 还款提醒：每月几号还、还多少（房贷 / 车贷 / 信用卡…）
+      // 还款提醒：每月几号还、还多少（房贷 / 车贷 / 信用卡…）；每笔带 year，按年归属
       repayments: [],
       recurring: []
     };
@@ -243,12 +245,14 @@
       return { id: a.id || uid(), name: String(a.name || '账户'), type: a.type || '其他', init: num(a.init) };
     }) : b.accounts;
 
-    // 还款提醒（v57）
+    // 预算年先定下来：老还款没有 year 时归到当前预算年（v59）
+    b.budgets.year = (d.budgets && +d.budgets.year) || nowYear();
+
+    // 还款提醒（v59：每笔按 year 归属）
     b.repayments = normRepayments(b, d.repayments);
 
     // 预算：v55 plans 优先；老数据 byYear / byCat 自动迁移为预算项
     var memberIds = b.members.map(function (m) { return m.id; });
-    b.budgets.year = (d.budgets && +d.budgets.year) || nowYear();
     if (d.budgets && d.budgets.plans && typeof d.budgets.plans === 'object') {
       b.budgets.plans = normPlans(b, d.budgets.plans);
     } else if (d.budgets && d.budgets.byYear && typeof d.budgets.byYear === 'object') {
@@ -633,7 +637,13 @@
   function dueDayOf(year, month, day) { return Math.min(clampDay(day), daysInMonth(year, month)); }
   function isYm(v) { return typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v); }
 
-  // 单个还款计划清洗：名称/成员/还款日/金额/各月金额/账户/备注/已还标记 全部容错
+  // 还款归属年份：合法 4 位年就用，否则回退到当前预算年（老数据兼容）
+  function repayYear(d, raw) {
+    var n = parseInt(raw && raw.year, 10);
+    if (n >= 1900 && n <= 2999) return n;
+    return (d.budgets && +d.budgets.year) || nowYear();
+  }
+  // 单个还款计划清洗：归属年份/名称/成员/还款日/金额/各月金额/账户/备注/已还标记 全部容错
   function normRepayment(d, raw) {
     if (!raw || typeof raw !== 'object') return null;
     var memberIds = d.members.map(function (m) { return m.id; });
@@ -642,6 +652,7 @@
     if (acc && !(d.accounts || []).some(function (a) { return a.id === acc; })) acc = '';
     var it = {
       id: raw.id ? String(raw.id) : uid(),
+      year: repayYear(d, raw),
       name: String(raw.name == null ? '' : raw.name).trim().slice(0, 20) || '还款',
       member: member,
       day: clampDay(raw.day),
@@ -682,7 +693,13 @@
     return r2(Math.max(0, num(rep.amount)));
   }
 
-  function repaymentList(d) { return (d.repayments || []).slice(); }
+  // 还款列表：传 year 时只返回该年归属的还款；不传返回全部（兼容旧调用）
+  function repaymentList(d, year) {
+    var list = (d.repayments || []).slice();
+    if (year == null || year === '') return list;
+    var y = +year;
+    return list.filter(function (r) { return repayYear(d, r) === y; });
+  }
   function findRepayment(d, id) {
     var list = d.repayments || [];
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
@@ -732,7 +749,7 @@
   // 年度还款计划：12 个月每月合计 + 逐笔到期明细（日期/金额/是否已还）+ 成员分摊
   function repaymentPlan(d, year, memberId) {
     year = +year || nowYear();
-    var reps = (d.repayments || []).filter(function (r) { return !memberId || r.member === memberId; });
+    var reps = repaymentList(d, year).filter(function (r) { return !memberId || r.member === memberId; });
     var byMember = d.members.map(function (m) {
       return { id: m.id, name: m.name, annual: 0, count: 0, paidAnnual: 0, paidCount: 0, itemCount: 0, months: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
     });
@@ -791,16 +808,25 @@
   }
 
   // 距今天最近的下一次未还还款（含当月已过还款日但未标记已还的）；最多返回 limit 笔
-  function repaymentUpcoming(d, fromDate, limit, memberId) {
+  // v59：传 year 时只在该年归属的还款里找、且只扫当年 1-12 月（不跨到下一年）；
+  //      不传 year 时保持旧行为（跨 24 个月），兼容旧调用。
+  function repaymentUpcoming(d, fromDate, limit, memberId, year) {
+    var scoped = (year != null && year !== '');
+    var y = scoped ? +year : 0;
     var base = normalizeDate(fromDate) || today();
+    // 查看的不是当前年时，以该年 1 月 1 日为基准，避免历史年份到期日被当作"已过"全部过滤
+    if (scoped && +base.slice(0, 4) !== y) base = y + '-01-01';
     limit = limit || 3;
     var by = +base.slice(0, 4), bm = +base.slice(5, 7);
-    var reps = (d.repayments || []).filter(function (r) { return !memberId || r.member === memberId; });
+    var reps = (scoped ? repaymentList(d, y) : (d.repayments || []).slice())
+      .filter(function (r) { return !memberId || r.member === memberId; });
     var out = [];
     if (!reps.length) return out;
-    for (var k = 0; k < 24 && out.length < limit; k++) {
-      var yy = by + Math.floor((bm - 1 + k) / 12);
-      var mm = ((bm - 1 + k) % 12) + 1;
+    var startM = scoped ? (by === y ? bm : 1) : bm;
+    var steps = scoped ? (13 - startM) : 24;
+    for (var k = 0; k < steps && out.length < limit; k++) {
+      var yy = scoped ? y : (by + Math.floor((bm - 1 + k) / 12));
+      var mm = scoped ? (startM + k) : (((bm - 1 + k) % 12) + 1);
       var ym = yy + '-' + pad(mm);
       for (var i = 0; i < reps.length; i++) {
         var rep = reps[i];
