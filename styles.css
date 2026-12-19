@@ -2530,3 +2530,7 @@ input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-
 
 /* v62 预算页月度还款行：只读状态标签（标记已还在总览 / 计划页） */
 .ff-rp-mstate{cursor:default;pointer-events:none;user-select:none}
+
+/* ===== v63 预算页纯编制（只剩预算事项清单）/ 计划页 = 还款计划 + 开销计划 ===== */
+.ff-kind-hint{margin:-4px 0 12px;line-height:1.6}
+.ff-bp-empty .ff-plan-tip{max-width:460px;margin:12px auto 0}
