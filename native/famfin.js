@@ -1,5 +1,9 @@
-/* 统侨科工作台 · 家庭账本 UI v59
+/* 统侨科工作台 · 家庭账本 UI v60
  * 家庭年度预算 + 日常记账二合一。5 个视图：总览 / 明细 / 预算 / 报表 / 设置。
+ * v60：还款展示改为「本月优先」+ UI 重设计（像素君）：
+ *      · 还款卡顶部新增「本月应还」焦点条——几月就显示这个月该还多少，当月无还款也不空白（改成本年待还概览）；
+ *      · 「各月不同」的还款在行内铺开 12 个月金额条（金额与月份一一对应、当月高亮），不再只写「各月不同」；
+ *      · 全部走主题令牌，10 套主题一致；行内金额条响应式（桌面 12 列 / 窄屏 6 列）。
  * v59：还款改为按年归属（与预算 plans[year] 一致）：每笔还款带 year，切到别的年份不显示、不计入；
  *      还款卡 / 下次还款 / 总览提醒都只看当前年，弹窗标注归属年份；老数据 norm 时自动归到当前预算年。
  * v58：预算页信息降噪与收纳（不改数据口径，核心仍是 v57）：
@@ -868,10 +872,27 @@
       '</section>';
     }
     var rp = C.repaymentPlan(d, y, memberId);
+    // v60：以「本月」为核心——几月就显示这个月该还的金额，符合按月使用的习惯
+    var nowD = new Date(), curY = nowD.getFullYear(), cm = nowD.getMonth() + 1;
+    var inCurYear = (y === curY);
+    var thisMo = inCurYear && rp.months[cm - 1] ? rp.months[cm - 1] : null;
+    var thisTotal = thisMo ? thisMo.total : 0;
+    var thisItems = thisMo ? thisMo.items : [];
     // v59：下次还款只看当前年归属的还款，不跨年捞下一年
     var up = C.repaymentUpcoming(d, C.today(), 1, memberId, y), nx = up[0] || null;
     var open = !!bUi.repayOpen;
     var html = '';
+    // v60：本月应还卡——默认可见，当月无还款也不空白，给出本年概览
+    var monthLine = thisItems.length
+      ? thisItems.map(function (x) { return esc(x.name) + ' ' + money(x.amount); }).join(' · ')
+      : (inCurYear
+          ? (rp.unpaidCount > 0 ? '本年还有 ' + rp.unpaidCount + ' 期待还 ' + money(rp.unpaidAnnual) : '本年还款已全部标记完成')
+          : '本年共 ' + rp.count + ' 期 · 计划 ' + money(rp.annual));
+    html += '<div class="ff-rp-now' + (thisTotal > 0 ? ' has' : '') + '" id="ffRepayNow" aria-label="' + cm + ' 月应还 ' + money(thisTotal) + '">' +
+      '<div class="ff-rp-now-m"><b>' + cm + '</b><small>月</small><em>本月应还</em></div>' +
+      '<div class="ff-rp-now-v"><b>' + (thisTotal > 0 ? money(thisTotal) : '本月无需还款') + '</b>' +
+        '<i>' + esc(monthLine) + '</i></div>' +
+    '</div>';
     if (nx) {
       var sub = [C.memberName(d, nx.member)];
       if (nx.note) sub.push(nx.note);
@@ -892,14 +913,14 @@
       '<span class="ff-fold-txt">还款明细<span class="ff-fold-n">' + rp.itemCount + ' 笔 · 每月安排可标已还</span></span>' +
       '<span class="ff-fold-ico" aria-hidden="true">' + ICO_CHEV + '</span></button>';
     html += '<div class="ff-rp-more" id="ffRepayMore"' + (open ? '' : ' hidden') + '>' +
-      '<div class="ff-rp-list" id="ffRepayList">' + rp.items.map(function (it) { return repayItemRowHtml(it); }).join('') + '</div>' +
+      '<div class="ff-rp-list" id="ffRepayList">' + rp.items.map(function (it) { return repayItemRowHtml(it, y); }).join('') + '</div>' +
       '<div class="ff-rp-grid-h"><b>各月还款安排</b><span>' + y + ' 年 · 点还款项标记已还</span></div>' +
       '<div class="ff-rp-grid" id="ffRepayGrid">' + repayGridHtml(rp, y) + '</div>' +
     '</div>';
     return '<section class="ff-card ff-rp-card" id="ffRepayCard">' + head + html + '</section>';
   }
 
-  function repayItemRowHtml(it) {
+  function repayItemRowHtml(it, y) {
     var chips = '<span class="ff-chip">' + esc(C.memberName(d, it.member)) + '</span>';
     if (it.account) chips += '<span class="ff-chip">' + esc(C.accountName(d, it.account)) + '</span>';
     chips += '<span class="ff-chip ff-chip-mode">每月 ' + it.day + ' 日</span>';
@@ -907,14 +928,27 @@
     if (it.note) meta.push(esc(it.note));
     meta.push((it.mode === 'custom' ? '各月不同 · ' : '') + it.count + ' 期');
     if (it.paidMonths) meta.push('已还 ' + it.paidMonths + ' 期');
+    // v60：各月不同的还款直接在行内铺开 12 个月金额，金额与月份一一对应（几月还多少一眼看清）
+    var thisM = (y === new Date().getFullYear()) ? new Date().getMonth() + 1 : 0;
+    var mbar = '';
+    if (it.mode === 'custom') {
+      var cells = '';
+      for (var m = 1; m <= 12; m++) {
+        var v = it.months && it.months[m - 1] ? it.months[m - 1] : 0;
+        cells += '<span class="ff-rp-mb' + (v > 0 ? ' has' : '') + (m === thisM ? ' cur' : '') + '"' +
+          (v > 0 ? ' title="' + m + ' 月 ' + money(v) + '"' : '') + '><em>' + m + '</em><b>' + (v > 0 ? shortMoney(v) : '—') + '</b></span>';
+      }
+      mbar = '<div class="ff-rp-mbar" aria-label="各月还款金额">' + cells + '</div>';
+    }
     var amt = it.mode === 'custom'
       ? '<b>各月不同</b><i>全年 ' + money(it.total) + '</i>'
       : '<b>' + money(it.amount) + '<small>/月</small></b><i>全年 ' + money(it.total) + '</i>';
-    return '<div class="ff-rp-item" data-repitem="' + esc(it.id) + '">' +
+    return '<div class="ff-rp-item' + (it.mode === 'custom' ? ' ff-rp-multi' : '') + '" data-repitem="' + esc(it.id) + '">' +
       '<div class="ff-rp-daybadge" aria-hidden="true"><b>' + it.day + '</b><small>日</small></div>' +
       '<div class="ff-rp-main">' +
         '<div class="ff-rp-title"><b>' + esc(it.name) + '</b>' + chips + '</div>' +
         '<div class="ff-rp-meta">' + meta.join(' · ') + '</div>' +
+        mbar +
       '</div>' +
       '<div class="ff-rp-amt">' + amt + '</div>' +
       '<div class="ff-bpi-act">' +
