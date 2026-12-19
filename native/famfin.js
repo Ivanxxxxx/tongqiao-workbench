@@ -1,11 +1,15 @@
-/* 统侨科工作台 · 家庭账本 UI v61
- * 家庭年度计划 + 日常记账二合一。5 个视图：总览 / 明细 / 计划 / 报表 / 设置。
- * v61：信息架构重构 + UI 全面重设计（像素君）——按使用逻辑归位：
- *      · 总览页 = 还款提醒中心：本月应还 / 下一笔到期 / 全年应还-已还-待还 / 各月安排可标记已还，都在总览一屏看；
- *      · 计划页（原预算页，tab 改名「计划」）= 纯编制：还款作为一笔固定支出直接列进编制清单，
- *        不再是单独悬浮的「还款提醒卡」，提醒性质的 hero/焦点条/统计/标记已还全部移到总览；
- *      · 还款区融入预算编制主卡（ff-plan-repay-wrap），页头与文案统一为「年度计划」；
- *      · 排版/卡片节奏/配色层级整体重做，全令牌化、响应式、WCAG AA。
+/* 统侨科工作台 · 家庭账本 UI v62
+ * 家庭年度预算 + 日常记账二合一。6 个视图：总览 / 明细 / 预算 / 计划 / 报表 / 设置。
+ * v62：信息架构纠正（按用户口径）：预算就是预算，计划另开一页，还款是预算项的一种：
+ *      · 「预算」页 = 只做预算编制：页面标题、tab 都回到「预算」；还款不再单独开一块，
+ *        固定还款直接列进「每月固定」清单、当月还款列进各月清单，跟普通预算项并排；
+ *      · 新增预算项弹窗顶部可选「是不是还款」：开销预算 / 还款（房贷/车贷/信用卡），还款表单也能切回开销预算；
+ *      · 新增「计划」页（tab 在预算后面）：还款计划（全年应还/已还/待还 + 还款项 + 各月到期安排）
+ *        + 开销计划（预算里的开销事项按 12 个月摊开，每月合计与逐项金额）；
+ *      · 总览页保留还款提醒中心（本月应还 / 下一笔到期 / 统计 / 标注已还）；
+ *      · 版本 v62，数据口径不变（还款仍按年归属、计入预算合计）。
+ * v61：信息架构初版（总览=还款提醒看板 / 预算页曾改名为计划页）——v62 已纠正：
+ *      预算页恢复本名与编制职责，计划页改为新增的独立页签。
  * v60：还款展示改为「本月优先」+ UI 重设计（像素君）：
  *      · 还款卡顶部新增「本月应还」焦点条——几月就显示这个月该还多少，当月无还款也不空白（改成本年待还概览）；
  *      · 「各月不同」的还款在行内铺开 12 个月金额条（金额与月份一一对应、当月高亮），不再只写「各月不同」；
@@ -74,12 +78,12 @@
     if (!budgetMember || (budgetMember !== 'all' && !d.members.some(function (m) { return m.id === budgetMember; }))) budgetMember = d.members[0].id;
     root.innerHTML =
       '<div class="ff-app">' +
-        '<div class="cv-hero"><div><div class="ot-kicker">家庭财务</div><h2>家庭账本 · 年度计划</h2>' +
-        '<p>总览看提醒与进度，计划页编制全年的钱怎么花；还款是一笔固定支出，自动计入预算。</p></div>' +
+        '<div class="cv-hero"><div><div class="ot-kicker">家庭财务</div><h2>家庭账本 · 年度预算</h2>' +
+        '<p>预算页编制全年开销；计划页看还款计划与开销计划；总览页看到期提醒与执行进度。</p></div>' +
         '<button class="ot-btn primary ff-add" id="ffAdd">＋ 记一笔</button></div>' +
 
         '<nav class="ff-tabs" id="ffTabs">' +
-          [['dash', '总览'], ['list', '明细'], ['budget', '计划'], ['report', '报表'], ['setting', '设置']]
+          [['dash', '总览'], ['list', '明细'], ['budget', '预算'], ['plan', '计划'], ['report', '报表'], ['setting', '设置']]
             .map(function (t) { return '<button class="ff-tab' + (t[0] === view ? ' on' : '') + '" data-ffview="' + t[0] + '">' + t[1] + '</button>'; }).join('') +
         '</nav>' +
 
@@ -111,6 +115,7 @@
     if (v === 'dash') renderDash(host);
     else if (v === 'list') renderList(host);
     else if (v === 'budget') renderBudget(host);
+    else if (v === 'plan') renderPlan(host);
     else if (v === 'report') renderReport(host);
     else renderSetting(host);
   }
@@ -162,8 +167,9 @@
       board.addEventListener('click', function (e) {
         var go = e.target.closest('#ffDashRepayGo, #ffDashRepayAdd');
         if (go) {
-          showView('budget');
-          if (go.id === 'ffDashRepayAdd') openRepayItem(null, { member: budgetMember !== 'all' ? budgetMember : '', year: new Date().getFullYear() });
+          // v62：提醒在总览；还款计划与开销计划在「计划」页，新增/修改在「计划」或「预算」里做
+          if (go.id === 'ffDashRepayAdd') { openRepayItem(null, { member: budgetMember !== 'all' ? budgetMember : '', year: new Date().getFullYear() }); return; }
+          showView('plan');
           return;
         }
         var rt = e.target.closest('[data-rtoggle]');
@@ -203,16 +209,16 @@
     var head = '<div class="ff-rp-board-h">' +
       '<div class="ff-rp-board-t"><span class="ff-rp-board-ico" aria-hidden="true">' + ICO_BELL + '</span>' +
         '<div><h3>还款提醒 <span class="ff-rp-chip">' + yy + ' 年</span></h3>' +
-        '<p>本月该还多少、几号到期、全年还差多少，一眼看清。要新增或修改还款，到「计划」页编制。</p></div></div>' +
-      '<button type="button" class="ot-btn ghost ff-btn-sm" id="ffDashRepayGo">去计划页编制 →</button>' +
+        '<p>本月该还多少、几号到期、全年还差多少，一眼看清。要调整还款计划，到「计划」页看。</p></div></div>' +
+      '<button type="button" class="ot-btn ghost ff-btn-sm" id="ffDashRepayGo">去计划页 →</button>' +
     '</div>';
 
     var body = '';
     if (!rp.itemCount) {
       body = '<div class="ff-rp-board-empty">' +
         '<div class="ff-rp-board-empty-t"><b>' + yy + ' 年还没有设置还款</b>' +
-        '<span>房贷、车贷、信用卡这类每月固定要还的钱，到「计划」页添一笔，这里就会按月提醒你，并自动计入预算。</span></div>' +
-        '<button type="button" class="ot-btn primary ff-btn-sm" id="ffDashRepayAdd">＋ 去添加还款</button>' +
+        '<span>房贷、车贷、信用卡这类每月固定要还的钱，点下面添加，或在「预算」页新增预算项时选「还款」；这里会按月提醒，并自动计入预算。</span></div>' +
+        '<button type="button" class="ot-btn primary ff-btn-sm" id="ffDashRepayAdd">＋ 添加还款</button>' +
       '</div>';
     } else {
       var thisMo = rp.months[cm - 1];
@@ -477,6 +483,7 @@
       '<div class="ff-bp-tools">' +
         '<span class="ff-tool-lab">年度</span>' + yearSel +
         '<button class="ot-btn primary ff-bp-add" id="ffAddItem">＋ 新增预算项</button>' +
+        '<button class="ot-btn ghost ff-btn-sm" id="ffAddRepay">＋ 添加还款</button>' +
         '<span class="ff-tool-gap"></span>' +
         '<button class="ot-btn ghost ff-btn-sm" id="ffCopyPrev"' + (prevDisabled ? ' disabled title="上一年没有可沿用的预算"' : '') + '>沿用 ' + (y - 1) + '</button>' +
         (itemCount > 0 ? '<button class="ot-btn ghost ff-btn-sm" id="ffClearYear">清空本年</button>' : '') +
@@ -484,13 +491,12 @@
 
     var head =
       '<section class="ff-card" id="ffBudgetMainCard">' +
-        '<div class="ff-card-h ff-bp-head"><div><h3>年度计划 · ' + esc(label) + '</h3>' +
-          '<p class="ff-bp-sub">' + (isAll ? '两人的计划自动合并（含还款），就是全家一年的用钱盘子。' : '按事项安排这一年：哪个月花、花多少；还款当一笔固定支出列进来，自动计入预算。') + '</p></div>' +
+        '<div class="ff-card-h ff-bp-head"><div><h3>年度预算 · ' + esc(label) + '</h3>' +
+          '<p class="ff-bp-sub">' + (isAll ? '两人的预算合并（含每月还款），就是全家一年的预算盘子。' : '按事项编制这一年的预算：哪个月花、花多少。还款也是一种预算项——点「新增预算项」时选「还款」就能添加。') + '</p></div>' +
           memberTabsHtml(mid) +
         '</div>' +
         tools + kpis +
         monthStripHtml(plan, mid, isAll) +
-        '<div class="ff-plan-repay-wrap">' + repayCardHtml(y, mid, isAll) + '</div>' +
       '</section>';
 
     var body;
@@ -572,16 +578,20 @@
     var nowD = new Date(), curY = nowD.getFullYear(), curM = nowD.getMonth() + 1;
     function isOpen(mo) { return bUi.months.hasOwnProperty(mo) ? !!bUi.months[mo] : (y === curY && mo === curM); }
 
+    // v62：还款项直接融进「每月固定」清单，跟预算项并排，不再单独开一块还款区
+    var fixedReps = rp.items.filter(function (it) { return it.mode !== 'custom'; });
     var html = '';
-    if (fixed.length) {
+    if (fixed.length || fixedReps.length) {
       var fixedPer = 0;
       fixed.forEach(function (x) { fixedPer += C.num(x.item.amount); });
+      fixedReps.forEach(function (it) { fixedPer += C.num(it.amount); });
+      fixedPer = Math.round(fixedPer * 100) / 100;
       html += '<section class="ff-plan-sec ff-plan-fixed" id="ffPlanFixed">' +
-        '<div class="ff-plan-sec-h"><div class="ff-plan-sec-t"><b>每月固定</b><span>' + fixed.length + ' 项 · 每月 ' + money(fixedPer) + '（自动算进每个月）</span></div>' +
+        '<div class="ff-plan-sec-h"><div class="ff-plan-sec-t"><b>每月固定</b><span>' + (fixed.length + fixedReps.length) + ' 项 · 每月 ' + money(fixedPer) + '（自动算进每个月）</span></div>' +
           '<button class="ff-plan-addlink" type="button" data-addbitem="1" data-mode="monthly">＋ 添加</button></div>' +
         '<div class="ff-plan-list">' + fixed.map(function (x) {
           return itemRowHtml({ item: x.item, amount: x.item.amount, total: x.plan.total, fixedView: true });
-        }).join('') + '</div></section>';
+        }).join('') + fixedReps.map(function (it) { return repayItemRowHtml(it, y); }).join('') + '</div></section>';
     }
 
     var monthHtml = '', plannedCount = 0;
@@ -642,9 +652,8 @@
     return '<section class="ff-card ff-plan-card" id="ffPlanList">' + html + monthsWrap + unpHtml + '</section>';
   }
 
-  // 各月清单里的「还款」行（可在预算清单里直接标记已还）
+  // 各月清单里的「还款」行（v62：预算页只读展示——还款是编制内容；标记已还只在总览/计划页做）
   function repayMonthRowHtml(x) {
-    var tip = x.name + ' · 每月 ' + x.wantDay + ' 日还款' + (x.paid ? '（已还，点击取消）' : '（点击标记已还）');
     var meta = [];
     if (x.note) meta.push(esc(x.note));
     if (x.wantDay !== x.day) meta.push('小月按当月 ' + x.day + ' 日算');
@@ -657,7 +666,7 @@
         (meta.length ? '<div class="ff-rp-mmeta">' + meta.join(' · ') + '</div>' : '') +
       '</div>' +
       '<div class="ff-rp-mamt"><b>' + money(x.amount) + '</b></div>' +
-      '<button type="button" class="ff-rp-mpay' + (x.paid ? ' on' : '') + '" data-rptoggle="' + esc(x.repId) + '" data-rpym="' + esc(x.ym) + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '" aria-pressed="' + (x.paid ? 'true' : 'false') + '">' + (x.paid ? '已还' : '标记已还') + '</button>' +
+      '<span class="ff-rp-mpay ff-rp-mstate' + (x.paid ? ' on' : '') + '">' + (x.paid ? '已还' : '未还') + '</span>' +
     '</div>';
   }
 
@@ -936,36 +945,83 @@
     return '已过还款日 ' + (-nx.daysLeft) + ' 天';
   }
 
-  function repayCardHtml(y, mid, isAll) {
-    var memberId = isAll ? '' : (mid || '');
-    // v59：还款按年归属，只显示当前预算年 y 的还款
-    var yearList = C.repaymentList(d, y);
-    var mine = yearList.filter(function (r) { return !memberId || r.member === memberId; });
-    var others = yearList.filter(function (r) { return memberId && r.member !== memberId; });
-    var scopeNote = (memberId && others.length) ? ' 当前只看「' + esc(C.memberName(d, mid)) + '」名下的还款，切到「合并汇总」可看两人全部。' : '';
-    // v59：还款按年归属，标题与提示都标明当前年份，避免误以为跨年重复设置
-    var yearNote = y + ' 年还款只在本年生效，换年份请到对应年度重新设置。';
-    var head = '<div class="ff-plan-sec-h ff-rp-head">' +
-      '<div class="ff-plan-sec-t"><b>' + y + ' 年还款计划<span class="ff-rp-chip">已计入预算</span></b>' +
-        '<span>房贷、车贷这类固定支出，跟其它预算项一起编制。填好每月几号还、还多少，自动计入本年预算；到期提醒在「总览」页看。' + scopeNote + '</span></div>' +
-      '<button type="button" class="ff-plan-addlink" id="ffAddRepay">＋ 添加还款</button>' +
+  // ================= v62：计划页（还款计划 + 开销计划） =================
+  function renderPlan(host) {
+    var y = d.budgets.year || new Date().getFullYear();
+    var items = C.planItems(d, y);
+    // 开销计划 = 预算里编制的开销事项（不含还款），按月份摊开
+    var months = [];
+    for (var m = 0; m < 12; m++) months.push([]);
+    items.forEach(function (it) {
+      var pl = C.itemPlan(it);
+      for (var k = 0; k < 12; k++) if (pl.months[k] > 0) months[k].push({ name: it.name, member: it.member, amount: pl.months[k], mode: it.mode });
+    });
+    var spendAnnual = 0, spendPeak = { m: 0, v: 0 };
+    var spendMonths = months.map(function (list, idx) {
+      var t = 0;
+      list.forEach(function (x) { t += x.amount; });
+      t = Math.round(t * 100) / 100;
+      spendAnnual = Math.round((spendAnnual + t) * 100) / 100;
+      if (t > spendPeak.v) spendPeak = { m: idx + 1, v: t };
+      var rows = list.length
+        ? list.map(function (x) {
+            return '<span class="ff-sp-item"><b>' + esc(x.name) + '</b><i>' + money(x.amount) + '</i></span>';
+          }).join('')
+        : '<span class="ff-sp-none">本月没有开销安排</span>';
+      return '<div class="ff-sp-month' + (t > 0 ? ' has' : '') + '" data-spm="' + (idx + 1) + '">' +
+        '<div class="ff-sp-mh"><span class="ff-sp-no">' + (idx + 1) + ' 月</span><b>' + (t > 0 ? money(t) : '—') + '</b></div>' +
+        '<div class="ff-sp-items">' + rows + '</div>' +
+      '</div>';
+    }).join('');
+
+    var spendHtml = '<section class="ff-card" id="ffPlanSpendSec">' +
+      '<div class="ff-card-h"><div><h3>' + y + ' 年开销计划 <span class="ff-rp-chip">' + items.length + ' 项</span></h3>' +
+        '<p class="ff-bp-sub">预算里编制的开销事项（不含还款），按月份摊开看：哪个月要花多少、花在哪。</p></div>' +
+        '<button type="button" class="ot-btn ghost ff-btn-sm" id="ffPlanGoBudget">去预算页编制 →</button></div>' +
+      (items.length
+        ? '<div class="ff-rp-stats">' +
+            '<div class="ff-rp-stat"><span>全年开销</span><b>' + money(spendAnnual) + '</b><i>' + items.length + ' 项</i></div>' +
+            '<div class="ff-rp-stat"><span>每月平均</span><b>' + money(Math.round(spendAnnual / 12 * 100) / 100) + '</b><i>全年 ÷ 12</i></div>' +
+            '<div class="ff-rp-stat"><span>最高月份</span><b>' + (spendPeak.m ? spendPeak.m + ' 月' : '—') + '</b><i>' + (spendPeak.v ? money(spendPeak.v) : '还没有安排') + '</i></div>' +
+          '</div>' +
+          '<div class="ff-sp-months" id="ffPlanSpendList">' + spendMonths + '</div>'
+        : '<div class="ff-rp-empty"><div class="ff-rp-empty-txt"><b>' + y + ' 年还没有开销计划</b><span>到「预算」页把这一年预计要花的钱按事项列出来（生活费、物业费、旅游……），这里就会按月份摊开显示。</span></div></div>') +
+    '</section>';
+
+    host.innerHTML = '<div id="ffPlanPage">' +
+      '<div class="ff-plan-intro"><h3>' + y + ' 年计划</h3><p>还款计划 + 开销计划，两本账都在这一页；到期提醒在「总览」页，编制修改在「预算」页。</p></div>' +
+      repayCardHtml(y) +
+      spendHtml +
     '</div>';
-    if (!mine.length) {
-      return '<section class="ff-plan-sec ff-rp-sec" id="ffRepayCard">' + head +
+    bindRepay();
+    var gb = $('#ffPlanGoBudget');
+    if (gb) gb.onclick = function () { showView('budget'); };
+  }
+
+  function repayCardHtml(y) {
+    var rp = C.repaymentPlan(d, y);
+    var head = '<div class="ff-card-h ff-rp-plan-h"><div><h3>' + y + ' 年还款计划 <span class="ff-rp-chip">' + rp.itemCount + ' 笔</span></h3>' +
+      '<p class="ff-bp-sub">房贷、车贷、信用卡这些每月固定要还的钱：到期日、金额都在这；点某月到期项可标记已还。还款按年归属，换年份需到对应年度单独设置。</p></div>' +
+      '<button type="button" class="ot-btn primary ff-btn-sm" id="ffAddRepay">＋ 添加还款</button></div>';
+    if (!rp.itemCount) {
+      return '<section class="ff-card ff-rp-plan-card" id="ffRepayCard">' + head +
         '<div class="ff-rp-empty">' +
-          '<div class="ff-rp-empty-txt"><b>' + y + ' 年还没有还款计划</b><span>把房贷、车贷、信用卡这类每月固定要还的钱列进来：例如房贷每月 15 日还 ¥5,000。填好还款日和金额，自动计入本年预算；到期提醒在「总览」页看。遇到小月没有 31 日时按当月最后一天算。还款按年设置，换年份需到对应年度重新添加。</span></div>' +
+          '<div class="ff-rp-empty-txt"><b>' + y + ' 年还没有还款计划</b><span>把房贷、车贷、信用卡这类每月固定要还的钱列进来：例如房贷每月 15 日还 ¥5,000。也可以在「预算」页新增预算项时选择「还款」类型。遇到小月没有 31 日时按当月最后一天算。</span></div>' +
           '<div class="ff-rp-empty-ex"><i>房贷 · 每月 15 日 · ¥5,000</i><i>车贷 · 每月 8 日 · ¥2,100</i><i>信用卡 · 每月 20 日 · ¥1,500</i></div>' +
         '</div>' +
       '</section>';
     }
-    var rp = C.repaymentPlan(d, y, memberId);
-    // v61：计划页只做「编制」——还款像一笔固定支出那样列在清单里，能改能删、各月金额一一对应。
-    // 提醒（本月应还 / 下次到期 / 已还标记 / 各月安排）全部移到总览页的还款看板。
-    var html = '<div class="ff-rp-list" id="ffRepayList">' +
-      rp.items.map(function (it) { return repayItemRowHtml(it, y); }).join('') + '</div>' +
-      '<div class="ff-rp-total-note">共 ' + rp.itemCount + ' 笔 · 全年计划 <b>' + money(rp.annual) +
-      '</b> · 已计入上方全年合计与各月安排，到期提醒在「总览」页查看。</div>';
-    return '<section class="ff-plan-sec ff-rp-sec" id="ffRepayCard">' + head + html + '</section>';
+    return '<section class="ff-card ff-rp-plan-card" id="ffRepayCard">' + head +
+      '<div class="ff-rp-stats">' +
+        '<div class="ff-rp-stat"><span>全年应还</span><b>' + money(rp.annual) + '</b><i>' + rp.count + ' 期 · 月均 ' + money(rp.avgMonth) + '</i></div>' +
+        '<div class="ff-rp-stat ok"><span>已还</span><b>' + money(rp.paidAnnual) + '</b><i>' + rp.paidCount + ' 期</i></div>' +
+        '<div class="ff-rp-stat"><span>待还</span><b>' + money(rp.unpaidAnnual) + '</b><i>' + rp.unpaidCount + ' 期</i></div>' +
+      '</div>' +
+      '<div class="ff-plan-sec-h"><div class="ff-plan-sec-t"><b>还款项</b><span>每月还款日与金额</span></div></div>' +
+      '<div class="ff-rp-list" id="ffRepayList">' + rp.items.map(function (it) { return repayItemRowHtml(it, y); }).join('') + '</div>' +
+      '<div class="ff-plan-sec-h"><div class="ff-plan-sec-t"><b>各月到期安排</b><span>' + y + ' 年 · 点某笔到期金额可标记已还</span></div></div>' +
+      '<div class="ff-rp-grid" id="ffRepayGrid">' + repayGridHtml(rp, y) + '</div>' +
+    '</section>';
   }
 
   function repayItemRowHtml(it, y) {
@@ -1037,7 +1093,8 @@
   }
 
   function bindRepay() {
-    var wrap = $('#ffPlanRoot');
+    // v62：预算页（每月固定清单里的还款项）与计划页（还款计划）共用这套还款交互
+    var wrap = $('#ffPlanRoot') || $('#ffPlanPage');
     if (!wrap) return;
     wrap.addEventListener('click', function (e) {
       if (e.target.closest('#ffAddRepay')) {
@@ -1067,7 +1124,7 @@
         var rd = C.repaymentList(d, d.budgets.year).filter(function (x) { return x.id === del.getAttribute('data-delrep'); })[0];
         if (!rd) return;
         if (!confirm('删除还款「' + rd.name + '」？该还款的已还记录也会一并清除。')) return;
-        C.delRepayment(d, rd.id); save(); showView('budget'); toast('还款提醒已删除');
+        C.delRepayment(d, rd.id); save(); showView(view); toast('还款已删除');
       }
     });
   }
@@ -1111,8 +1168,9 @@
     var mask = $('#ffMask');
     mask.innerHTML =
       '<div class="ff-modal ff-repay-modal" id="ffRepayModal" role="dialog" aria-modal="true" aria-label="' + (editId ? '编辑还款提醒' : '添加还款提醒') + '">' +
-        '<div class="ff-modal-h"><h3>' + (editId ? '编辑还款提醒' : '添加还款提醒') + '</h3><button id="ffRepClose" type="button" aria-label="关闭">×</button></div>' +
+        '<div class="ff-modal-h"><h3>' + (editId ? '编辑还款' : '添加还款') + '</h3><button id="ffRepClose" type="button" aria-label="关闭">×</button></div>' +
         '<div class="ff-bim-body">' +
+          (editId ? '' : '<div class="ff-kind-switch" role="tablist" aria-label="新增哪一种"><button type="button" class="ff-kind-tab" role="tab" aria-selected="false" data-rkind="expense">开销预算</button><button type="button" class="ff-kind-tab on" role="tab" aria-selected="true" data-rkind="repay">还款（房贷 / 车贷 / 信用卡）</button></div>') +
           '<div class="ff-hint ff-rep-year-note">本笔还款归属 <b>' + S.year + ' 年</b>，只计入该年预算；换年份请到对应年度重新添加。</div>' +
           '<div class="ff-bim-row2">' +
             '<label class="ff-field"><span>还款名称</span><input id="ffRepName" class="ff-input" maxlength="20" value="' + esc(S.name) + '" placeholder="如：房贷 / 车贷 / 信用卡" /></label>' +
@@ -1196,8 +1254,8 @@
       };
       if (editId) C.updateRepayment(d, editId, payload);
       else C.addRepayment(d, payload);
-      save(); closeModal(); showView('budget');
-      toast(editId ? '还款提醒已保存' : '还款提醒已添加');
+      save(); closeModal(); showView(view);
+      toast(editId ? '还款已保存' : '还款已添加');
     }
 
     $('#ffRepClose').onclick = closeModal;
@@ -1206,9 +1264,12 @@
     var delBtn = $('#ffRepDel');
     if (delBtn) delBtn.onclick = function () {
       if (!confirm('删除还款「' + S.name + '」？该还款的已还记录也会一并清除。')) return;
-      C.delRepayment(d, editId); save(); closeModal(); showView('budget'); toast('还款提醒已删除');
+      C.delRepayment(d, editId); save(); closeModal(); showView(view); toast('还款已删除');
     };
     modal.addEventListener('click', function (e) {
+      // v62：新增还款时也能切回「开销预算」
+      var ke = e.target.closest('[data-rkind="expense"]');
+      if (ke) { sync(); openBudgetItem(null, { year: S.year, member: S.member, mode: 'once', month: new Date().getMonth() + 1 }); return; }
       var mb = e.target.closest('[data-rmode]');
       if (mb) {
         var nm = mb.getAttribute('data-rmode');
@@ -1306,6 +1367,7 @@
       '<div class="ff-modal ff-bitem-modal" id="ffItemModal" role="dialog" aria-modal="true" aria-label="' + (editId ? '编辑预算项' : '新增预算项') + '">' +
         '<div class="ff-modal-h"><h3>' + (editId ? '编辑预算项' : '新增预算项') + '</h3><button id="ffItemClose" type="button" aria-label="关闭">×</button></div>' +
         '<div class="ff-bim-body">' +
+          (editId ? '' : '<div class="ff-kind-switch" role="tablist" aria-label="新增哪一种"><button type="button" class="ff-kind-tab on" role="tab" aria-selected="true" data-bikind="expense">开销预算</button><button type="button" class="ff-kind-tab" role="tab" aria-selected="false" data-bikind="repay">还款（房贷 / 车贷 / 信用卡）</button></div>') +
           '<div class="ff-bim-row2">' +
             '<label class="ff-field"><span>成员</span><select id="ffItemMember" class="ff-input">' + d.members.map(function (m) {
               return '<option value="' + esc(m.id) + '"' + (m.id === S.member ? ' selected' : '') + '>' + esc(m.name) + '</option>';
@@ -1400,6 +1462,13 @@
       updatePreview();
     };
     modal.addEventListener('click', function (e) {
+      // v62：新增预算项时可选择「是不是还款」——选还款切到还款表单（归属同一预算年）
+      var kb = e.target.closest('[data-bikind]');
+      if (kb && kb.getAttribute('data-bikind') === 'repay') {
+        sync();
+        openRepayItem(null, { member: S.member, year: y });
+        return;
+      }
       var mb = e.target.closest('[data-bimode]');
       if (mb) {
         var nm = mb.getAttribute('data-bimode');
