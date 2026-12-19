@@ -2412,3 +2412,41 @@ input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-
 @media (max-width:640px){
   .ff-rep-year-note{font-size:10.5px;padding:6px 8px}
 }
+
+/* ===== v60 家庭账本：本月优先 + 各月金额一一对应（UI 重设计，全令牌化） ===== */
+/* 本月应还焦点条：默认视图第一眼看到「这个月该还多少」 */
+.ff-rp-now{display:flex;align-items:center;gap:13px;flex-wrap:wrap;background:var(--bg-soft);border:var(--border-w) solid var(--line);border-radius:var(--radius-s);padding:11px 14px;margin-bottom:12px}
+.ff-rp-now.has{background:var(--brand-tint,var(--pink-tint));border-color:var(--brand)}
+.ff-rp-now-m{flex:none;display:flex;align-items:baseline;gap:1px;color:var(--brand-d)}
+.ff-rp-now-m b{font-size:30px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.ff-rp-now-m small{font-size:12px;font-weight:800}
+.ff-rp-now-m em{display:block;flex-basis:100%;font-style:normal;font-size:10px;font-weight:800;color:var(--muted);letter-spacing:.5px;margin-top:2px}
+.ff-rp-now.has .ff-rp-now-m em{color:var(--brand-d)}
+.ff-rp-now-v{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.ff-rp-now-v>b{font-size:19px;font-weight:800;color:var(--txt);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ff-rp-now.has .ff-rp-now-v>b{color:var(--brand-d)}
+.ff-rp-now-v>i{font-style:normal;font-size:11.5px;color:var(--muted);line-height:1.55;overflow-wrap:anywhere}
+/* 行内各月金额条：几月还多少一一对应，当月高亮 */
+.ff-rp-mbar{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px;margin-top:7px;min-width:0}
+.ff-rp-mb{display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0;padding:3px 1px;border-radius:6px;border:var(--border-w) solid transparent;background:var(--bg-soft);line-height:1.2}
+.ff-rp-mb em{font-style:normal;font-size:9px;font-weight:700;color:var(--muted)}
+.ff-rp-mb b{font-size:9.5px;font-weight:800;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.ff-rp-mb.has{background:var(--card);border-color:var(--line)}
+.ff-rp-mb.has b{color:var(--txt)}
+.ff-rp-mb.cur{border-color:var(--brand);background:var(--brand-tint,var(--pink-tint))}
+.ff-rp-mb.cur em,.ff-rp-mb.cur b{color:var(--brand-d)}
+.ff-rp-item.ff-rp-multi .ff-rp-main{min-width:0;flex:1}
+@media (max-width:900px){
+  .ff-rp-mbar{grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+@media (max-width:640px){
+  .ff-rp-now{gap:10px;padding:10px 11px}
+  .ff-rp-now-m b{font-size:26px}
+  .ff-rp-now-v>b{font-size:17px}
+  .ff-rp-mbar{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:4px;padding-bottom:4px;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+  .ff-rp-mbar .ff-rp-mb{flex:0 0 44px;min-width:44px}
+  .ff-rp-mbar .ff-rp-mb b{font-size:10px}
+  .ff-rp-item.ff-rp-multi .ff-rp-main{grid-column:2/-1;grid-row:1}
+  .ff-rp-item.ff-rp-multi .ff-rp-amt{grid-column:2/-1;grid-row:2}
+  .ff-rp-item.ff-rp-multi .ff-rp-daybadge{grid-row:1/span 2}
+}
