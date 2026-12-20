@@ -1,5 +1,8 @@
-/* 统侨科工作台 · 家庭账本 UI v63
+/* 统侨科工作台 · 家庭账本 UI v64
  * 家庭年度预算 + 日常记账二合一。6 个视图：总览 / 明细 / 预算 / 计划 / 报表 / 设置。
+ * v64：计划页折叠收纳（像素君）：还款项 / 各月到期安排 / 每月开销明细三段默认收起，
+ *      标题行就是摘要（笔数、待还金额、全年开销），点开才铺明细；页头「全部展开/收起」一键切换；
+ *      折叠状态跟随页面重绘保留（标记已还、增删改后不会自己弹开）。数据口径不变。
  * v63：职责再收紧（用户口径：预算页只做预算编制，计划页=还款计划+开销计划）：
  *      · 「预算」页 = 纯编制：只有「预算事项」清单（增删改开销预算项）+ 合计/柱状条/执行情况；
  *        没有还款行、没有还款计划、没有单月计划清单、没有「添加还款」按钮；
@@ -43,6 +46,8 @@
   var copyFromMonth = new Date().getMonth() + 1;
   // v58：预算页折叠/标签页状态（跨重绘保留，避免标记已还后折叠区弹回）
   var bUi = { repayOpen: false, months: {}, mergeTab: 'month' };
+  // v64：计划页折叠状态（重绘后保留；默认收起，页面先看摘要）
+  var pUi = { repayItems: false, repayDue: false, spendMonths: false };
 
   function $(s) { return root.querySelector(s); }
   function $$(s) { return Array.prototype.slice.call(root.querySelectorAll(s)); }
@@ -831,6 +836,45 @@
   }
 
   // ================= v62：计划页（还款计划 + 开销计划） =================
+  // v64：可折叠区块——标题行本身就是摘要，展开才铺明细，避免一进页面就是一长串
+  function planFoldHtml(key, title, summary, panelId, inner) {
+    var open = !!pUi[key];
+    return '<button type="button" class="ff-fold-btn ff-pfold" data-pfold="' + key + '" aria-expanded="' + (open ? 'true' : 'false') + '" aria-controls="' + panelId + '">' +
+        '<span class="ff-fold-txt"><span class="ff-fold-ico" aria-hidden="true">' + ICO_CHEV + '</span><b>' + esc(title) + '</b><span class="ff-fold-n">' + esc(summary) + '</span></span>' +
+        '<span class="ff-fold-state" aria-hidden="true">' + (open ? '收起' : '展开') + '</span>' +
+      '</button>' +
+      '<div class="ff-pfold-p" data-pfoldp="' + key + '" id="' + panelId + '"' + (open ? '' : ' hidden') + '>' + inner + '</div>';
+  }
+
+  function setPlanFold(key, force, wrap) {
+    wrap = wrap || $('#ffPlanPage');
+    if (!wrap || !pUi.hasOwnProperty(key)) return;
+    pUi[key] = typeof force === 'boolean' ? force : !pUi[key];
+    var h = wrap.querySelector('[data-pfold="' + key + '"]');
+    var p = wrap.querySelector('[data-pfoldp="' + key + '"]');
+    if (h) {
+      h.setAttribute('aria-expanded', pUi[key] ? 'true' : 'false');
+      var lab = h.querySelector('.ff-fold-state');
+      if (lab) lab.textContent = pUi[key] ? '收起' : '展开';
+    }
+    if (p) p.hidden = !pUi[key];
+    var all = wrap.querySelector('#ffPlanExpandAll');
+    if (all) all.textContent = Object.keys(pUi).every(function (k) { return pUi[k]; }) ? '全部收起' : '全部展开';
+  }
+
+  function bindPlanFolds() {
+    var wrap = $('#ffPlanPage');
+    if (!wrap) return;
+    wrap.addEventListener('click', function (e) {
+      var h = e.target.closest('[data-pfold]');
+      if (h) { setPlanFold(h.getAttribute('data-pfold'), undefined, wrap); return; }
+      if (e.target.closest('#ffPlanExpandAll')) {
+        var openAll = !Object.keys(pUi).every(function (k) { return pUi[k]; });
+        Object.keys(pUi).forEach(function (k) { setPlanFold(k, openAll, wrap); });
+      }
+    });
+  }
+
   function renderPlan(host) {
     var y = d.budgets.year || new Date().getFullYear();
     var items = C.planItems(d, y);
@@ -869,16 +913,19 @@
             '<div class="ff-rp-stat"><span>每月平均</span><b>' + money(Math.round(spendAnnual / 12 * 100) / 100) + '</b><i>全年 ÷ 12</i></div>' +
             '<div class="ff-rp-stat"><span>最高月份</span><b>' + (spendPeak.m ? spendPeak.m + ' 月' : '—') + '</b><i>' + (spendPeak.v ? money(spendPeak.v) : '还没有安排') + '</i></div>' +
           '</div>' +
-          '<div class="ff-sp-months" id="ffPlanSpendList">' + spendMonths + '</div>'
+          planFoldHtml('spendMonths', '每月开销明细', items.length + ' 项 · 全年 ' + money(spendAnnual) + ' · 点开看每月花在哪', 'ffPlanSpendPanel', '<div class="ff-sp-months" id="ffPlanSpendList">' + spendMonths + '</div>')
         : '<div class="ff-rp-empty"><div class="ff-rp-empty-txt"><b>' + y + ' 年还没有开销计划</b><span>到「预算」页把这一年预计要花的钱按事项列出来（生活费、物业费、旅游……），这里就会按月份摊开显示。</span></div></div>') +
     '</section>';
 
+    var allOpen = Object.keys(pUi).every(function (k) { return pUi[k]; });
     host.innerHTML = '<div id="ffPlanPage">' +
-      '<div class="ff-plan-intro"><h3>' + y + ' 年计划</h3><p>还款计划 + 开销计划，两本账都在这一页；到期提醒在「总览」页，编制修改在「预算」页。</p></div>' +
+      '<div class="ff-plan-intro"><div><h3>' + y + ' 年计划</h3><p>还款计划 + 开销计划，两本账都在这一页；明细默认收起，点开再看。到期提醒在「总览」页，编制修改在「预算」页。</p></div>' +
+        '<button type="button" class="ff-plan-all" id="ffPlanExpandAll">' + (allOpen ? '全部收起' : '全部展开') + '</button></div>' +
       repayCardHtml(y) +
       spendHtml +
     '</div>';
     bindRepay();
+    bindPlanFolds();
     var gb = $('#ffPlanGoBudget');
     if (gb) gb.onclick = function () { showView('budget'); };
   }
@@ -902,10 +949,8 @@
         '<div class="ff-rp-stat ok"><span>已还</span><b>' + money(rp.paidAnnual) + '</b><i>' + rp.paidCount + ' 期</i></div>' +
         '<div class="ff-rp-stat"><span>待还</span><b>' + money(rp.unpaidAnnual) + '</b><i>' + rp.unpaidCount + ' 期</i></div>' +
       '</div>' +
-      '<div class="ff-plan-sec-h"><div class="ff-plan-sec-t"><b>还款项</b><span>每月还款日与金额</span></div></div>' +
-      '<div class="ff-rp-list" id="ffRepayList">' + rp.items.map(function (it) { return repayItemRowHtml(it, y); }).join('') + '</div>' +
-      '<div class="ff-plan-sec-h"><div class="ff-plan-sec-t"><b>各月到期安排</b><span>' + y + ' 年 · 点某笔到期金额可标记已还</span></div></div>' +
-      '<div class="ff-rp-grid" id="ffRepayGrid">' + repayGridHtml(rp, y) + '</div>' +
+      planFoldHtml('repayItems', '还款项', rp.itemCount + ' 笔 · 还款日与每月金额', 'ffRepayListPanel', '<div class="ff-rp-list" id="ffRepayList">' + rp.items.map(function (it) { return repayItemRowHtml(it, y); }).join('') + '</div>') +
+      planFoldHtml('repayDue', '各月到期安排', rp.unpaidCount + ' 期待还 ' + money(rp.unpaidAnnual) + ' · 点开可标记已还', 'ffRepayDuePanel', '<div class="ff-rp-grid" id="ffRepayGrid">' + repayGridHtml(rp, y) + '</div>') +
     '</section>';
   }
 
